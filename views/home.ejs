@@ -88,7 +88,8 @@ const SECTIONS = [
   { id: 'sec-import',     num: 6, icon: 'bi-box-arrow-in-down-right', title: 'Import' },
   { id: 'sec-stock',      num: 7, icon: 'bi-boxes',          title: 'Stock of Sugar' },
   { id: 'sec-packing',    num: 8, icon: 'bi-bag-check',      title: 'Packing Details' },
-  { id: 'sec-dues',       num: 9, icon: 'bi-cash-stack',     title: 'Cane Dues Data' }
+  { id: 'sec-dues',       num: 9, icon: 'bi-cash-stack',     title: 'Cane Dues Data' },
+  { id: 'sec-declaration', num: 10, icon: 'bi-shield-check',  title: 'Declaration' }
 ];
 %>
 
@@ -223,19 +224,19 @@ const SECTIONS = [
         <div class="card-header"><span class="sec-num">2</span><i class="bi bi-speedometer2"></i> Cane Crushed</div>
         <div class="card-body">
           <div class="row g-3">
-            <div class="col-sm-6">
+            <div class="col-sm-6 col-lg-3">
               <div class="fld">
                 <label class="fld-label">Capacity (TCD / TPD)</label>
                 <div class="fld-wrap locked">
                   <input type="text" class="form-control fld-input" value="<%= user.capacity %>" disabled>
                   <span class="fld-unit"><i class="bi bi-lock-fill"></i></span>
                 </div>
-                <small class="fld-hint">From your account — contact the administrator to change it.</small>
+                <small class="fld-hint">From your account — contact admin to change.</small>
               </div>
             </div>
-            <div class="col-sm-6">
+            <div class="col-sm-6 col-lg-3">
               <div class="fld">
-                <label class="fld-label" for="caneCrushedMonth">Cane Crushed during the month <span class="req">*</span></label>
+                <label class="fld-label" for="caneCrushedMonth">Cane crushed during month <span class="req">*</span></label>
                 <div class="fld-wrap has-unit">
                   <input type="text" id="caneCrushedMonth" name="caneCrushedMonth" value="<%= f.caneCrushedMonth || '' %>"
                          class="form-control fld-input js-num" inputmode="decimal" required autocomplete="off" placeholder="0.00">
@@ -243,6 +244,8 @@ const SECTIONS = [
                 </div>
               </div>
             </div>
+            <%- numField('estimatedCrushRemaining', 'Est. crush (remaining season)', { col: 'col-sm-6 col-lg-3', tip: 'Estimated sugarcane crushing during remaining period of current sugar season (in MT)' }) %>
+            <%- numField('estimatedProductionSeason', 'Est. total sugar production', { col: 'col-sm-6 col-lg-3', tip: 'Estimated total sugar production during current Sugar Season (in MT)' }) %>
           </div>
         </div>
       </section>
@@ -690,7 +693,30 @@ const SECTIONS = [
         </div>
       </section>
 
-      <div class="form-bottom-spacer"></div>
+      <!-- ================= 10. DECLARATION ================= -->
+      <section class="card form-section" id="sec-declaration">
+        <div class="card-header"><span class="sec-num">10</span><i class="bi bi-shield-check"></i> Declaration & Undertaking</div>
+        <div class="card-body">
+          <div class="p-3 rounded mb-2" style="background: var(--bg-hover, #f8fafc); border: 1px solid var(--border-color, #e2e8f0);">
+            <div class="d-flex align-items-start gap-3">
+              <div class="form-check pt-1">
+                <input class="form-check-input" type="checkbox" id="declaration_certified" name="declaration_certified" <%= f.declaration_certified ? 'checked' : '' %> required style="width: 1.25rem; height: 1.25rem; cursor: pointer;">
+              </div>
+              <div>
+                <label class="form-check-label fw-bold mb-1 d-block" for="declaration_certified" style="cursor: pointer;">
+                  DFPD Portal Undertaking (Mandatory w.e.f. 15.09.2026) <span class="req">*</span>
+                </label>
+                <p class="mb-0 text-secondary" style="font-size: 0.925rem; line-height: 1.55;">
+                  &ldquo;I certify that with effect from 15.09.2026, no sugar has been sold by the sugar mill to any dealer who is not registered on the Sugar Management Portal (<a href="https://foodstock.dfpd.gov.in/" target="_blank" rel="noopener noreferrer" class="text-decoration-underline">https://foodstock.dfpd.gov.in/</a>) of the Department of Food and Public Distribution (DFPD), Government of India.&rdquo;
+                </p>
+              </div>
+            </div>
+          </div>
+          <small class="fld-hint text-muted">
+            <i class="bi bi-exclamation-circle text-warning me-1"></i> As per DFPD directive, submitting this certification is mandatory for October 2026 onwards P2 return filing.
+          </small>
+        </div>
+      </section>
     </form>
   </main>
 </div>

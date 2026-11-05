@@ -11,7 +11,8 @@ const CHECKBOX_FIELDS = [
   'prod_diversion_enabled', 'prod_ethanol_enabled',
   'disp_611_enabled', 'disp_612_enabled', 'disp_613_enabled', 'disp_614_enabled',
   'disp_62_enabled', 'disp_63_enabled', 'disp_64_enabled', 'disp_65_enabled',
-  'exp_661_enabled', 'exp_662_enabled', 'exp_663_enabled', 'exp_66b_enabled'
+  'exp_661_enabled', 'exp_662_enabled', 'exp_663_enabled', 'exp_66b_enabled',
+  'declaration_certified'
 ];
 
 const MONTHS = [
@@ -85,6 +86,10 @@ function validateFormData(formData) {
 
   if (!String(f.caneCrushedMonth || '').trim()) {
     errors.push('Enter the cane crushed during the month.');
+  }
+
+  if (!f.declaration_certified) {
+    errors.push('You must certify the DFPD declaration undertaking before submitting.');
   }
 
   // A selected section with no date would otherwise be filed with today's date.

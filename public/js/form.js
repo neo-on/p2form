@@ -337,6 +337,12 @@ function updateCaneDuesSeasons() {
     }
 
     Array.prototype.forEach.call(document.querySelectorAll('.form-section'), function (section) {
+      if (section.id === 'sec-declaration') {
+        var declCb = section.querySelector('#declaration_certified');
+        var navItem = document.querySelector('.form-nav-item[data-target="' + section.id + '"]');
+        if (navItem) navItem.classList.toggle('done', !!(declCb && declCb.checked));
+        return;
+      }
       var sectionFields = Array.prototype.filter.call(
         section.querySelectorAll('input:not([type=checkbox]):not([disabled]), select:not([disabled])'),
         isVisible
@@ -503,6 +509,14 @@ function updateCaneDuesSeasons() {
     require('sugarSeason', 'Select the sugar season (section 1).');
     require('month', 'Select the reporting month (section 1).');
     require('caneCrushedMonth', 'Enter the cane crushed during the month (section 2).');
+
+    var decl = form.elements['declaration_certified'];
+    if (decl && !decl.checked) {
+      decl.classList.add('is-invalid');
+      errors.push({ el: decl, message: 'You must certify the DFPD declaration undertaking (section 10).' });
+    } else if (decl) {
+      decl.classList.remove('is-invalid');
+    }
 
     // A selected release-order sub-section must carry its order date, otherwise
     // the payload silently falls back to today's date. Mirrors DATED_SECTIONS

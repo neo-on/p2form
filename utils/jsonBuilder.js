@@ -181,7 +181,8 @@ function buildP2Json(user, formData) {
         buildImport(f),
         buildStockOfSugar(f),
         buildPackingDetails(f),
-        buildCaneDuesData(f)
+        buildCaneDuesData(f),
+        buildDeclaration()
       ]
     }]
   }];
@@ -220,6 +221,14 @@ function buildCaneCrushed(user, f) {
       {
         fieldName: 'Cane Crushed - During the Month (MT)',
         inputValue: num(f.caneCrushedMonth)
+      },
+      {
+        fieldName: 'Estimated sugarcane crushing during remaining period of current sugar season (in MT)',
+        inputValue: num(f.estimatedCrushRemaining)
+      },
+      {
+        fieldName: 'Estimated total sugar production during current Sugar Season (in MT)',
+        inputValue: num(f.estimatedProductionSeason)
       }
     ]
   };
@@ -587,6 +596,29 @@ function buildCaneDuesData(f) {
 }
 
 /**
+ * The DFPD Sugar Management Portal undertaking, mandatory from October 2026.
+ *
+ * This is a legal certification — the mill declares that it has not sold sugar
+ * to any dealer who is not registered on the Sugar Management Portal
+ * (https://foodstock.dfpd.gov.in/) of the Department of Food and Public
+ * Distribution (DFPD), Government of India.
+ */
+const DECLARATION_TEXT =
+  'I certify that with effect from 15.09.2026, no sugar has been sold by the ' +
+  'sugar mill to any dealer who is not registered on the Sugar Management Portal ' +
+  '(https://foodstock.dfpd.gov.in/) of the Department of Food and Public ' +
+  'Distribution (DFPD), Government of India.';
+
+function buildDeclaration() {
+  return {
+    sectionName: 'Declaration',
+    fieldResponses: [
+      { fieldName: DECLARATION_TEXT, inputValue: 'Yes' }
+    ]
+  };
+}
+
+/**
  * Walks a finished payload and reports every field carrying a blank value.
  *
  * NSWS rejects empty strings, so this is the last line of defence before the
@@ -617,6 +649,7 @@ function findEmptyPayloadValues(p2Json) {
 module.exports = {
   buildP2Json,
   findEmptyPayloadValues,
+  DECLARATION_TEXT,
   // Exported for tests and for reuse by the routes layer.
   helpers: { num, int, text, date, monthValue, seasonLabel, seasonStartYear }
 };

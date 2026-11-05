@@ -27,7 +27,9 @@
             "sectionName": "Cane Crushed",
             "fieldResponses": [
               { "fieldName": "Capacity (In TCD for sugar mills/Tons Per Day (TPD) for refineries)", "inputValue": "2500" },
-              { "fieldName": "Cane Crushed - During the Month (MT)", "inputValue": "12054.80" }
+              { "fieldName": "Cane Crushed - During the Month (MT)", "inputValue": "12054.80" },
+              { "fieldName": "Estimated sugarcane crushing during remaining period of current sugar season (in MT)", "inputValue": "0.00" },
+              { "fieldName": "Estimated total sugar production during current Sugar Season (in MT)", "inputValue": "0.00" }
             ]
           },
           {
@@ -335,6 +337,15 @@
                   { "fieldName": "Cane Price Paid (in Rs Cr) - During the Month", "inputValue": "0.00" },
                   { "fieldName": "No. of farmers from which cane procured", "inputValue": "986" }
                 ]
+              }
+            ]
+          },
+          {
+            "sectionName": "Declaration",
+            "fieldResponses": [
+              {
+                "fieldName": "I certify that with effect from 15.09.2026, no sugar has been sold by the sugar mill to any dealer who is not registered on the Sugar Management Portal (https://foodstock.dfpd.gov.in/) of the Department of Food and Public Distribution (DFPD), Government of India.",
+                "inputValue": "Yes"
               }
             ]
           }

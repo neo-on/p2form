@@ -24,6 +24,9 @@ const referenceFormData = {
   sugarSeason: '2025-26',
   month: 'February',
   caneCrushedMonth: '12054.80',
+  estimatedCrushRemaining: '0',
+  estimatedProductionSeason: '0',
+  declaration_certified: true,
 
   prod_white_enabled: true,
   white_from_cane: '1487.90',
@@ -331,6 +334,14 @@ describe('utils/jsonBuilder.js — NSWS payload parity', () => {
       expect(fr.fieldName).not.toMatch(/[\u2013\u2014]/);
     }
   });
+
+  test('Declaration section carries mandatory DFPD undertaking with value Yes', () => {
+    const declSection = payload[0].forms[0].sections.find(s => s.sectionName === 'Declaration');
+    expect(declSection).toBeDefined();
+    expect(declSection.fieldResponses).toHaveLength(1);
+    expect(declSection.fieldResponses[0].inputValue).toBe('Yes');
+    expect(declSection.fieldResponses[0].fieldName).toContain('Sugar Management Portal');
+  });
 });
 
 describe('utils/jsonBuilder.js — defaults & coercion', () => {
@@ -340,6 +351,8 @@ describe('utils/jsonBuilder.js — defaults & coercion', () => {
 
     const caneCrushed = sections.find(s => s.sectionName === 'Cane Crushed');
     expect(caneCrushed.fieldResponses[1].inputValue).toBe('0.00');
+    expect(caneCrushed.fieldResponses[2].inputValue).toBe('0.00');
+    expect(caneCrushed.fieldResponses[3].inputValue).toBe('0.00');
 
     // The P2 return is a complete declaration: every subsection is always sent,
     // zero-filled, exactly as the accepted reference payload does.
