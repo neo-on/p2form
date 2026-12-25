@@ -1,296 +1,143 @@
-<%- include('partials/header') %>
-<% const activeDraft = (typeof draft !== 'undefined' && draft) ? draft : null; %>
+<%
+const activeDraft = (typeof draft !== 'undefined' && draft) ? draft : null;
+const earlier = (typeof previousFiling !== 'undefined' && previousFiling) ? previousFiling : null;
+const sections = jsonData[0].forms[0].sections;
 
-<!-- Navbar -->
-<nav class="app-navbar">
-  <div class="container-fluid px-4 d-flex align-items-center justify-content-between">
-    <a href="/" class="brand">
-      <div class="brand-icon"><i class="bi bi-building"></i></div>
-      <span>P2 Form</span>
-      <span class="pill pill-warning">Preview</span>
-    </a>
-    <div class="nav-actions">
-      <a href="/drafts" class="btn btn-ghost btn-sm" title="My Drafts"><i class="bi bi-archive"></i><span class="d-none d-md-inline ms-1">Drafts</span></a>
-      <a href="/past-requests" class="btn btn-ghost btn-sm" title="Past Requests"><i class="bi bi-clock-history"></i><span class="d-none d-md-inline ms-1">History</span></a>
-      <span class="nav-user d-none d-md-flex"><i class="bi bi-person-circle"></i> <%= user.email %></span>
-      <button class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle theme"></button>
-      <a href="/logout" class="btn btn-ghost btn-sm"><i class="bi bi-box-arrow-right"></i></a>
-    </div>
-  </div>
-</nav>
+/* Everything on this page is read from the payload itself, so it shows what is sent. */
+const entries = start => (sections.find(s => s.sectionName.startsWith(start)) || { fieldResponses: [] }).fieldResponses.flat();
+const parts = (section, start) => entries(section).filter(e => e.fieldName.startsWith(start) && e.subFields);
+const value = (section, start) => (entries(section).find(e => e.fieldName.startsWith(start)) || {}).inputValue || '';
+const figure = (entry, start) => Number(((entry.subFields.find(s => s.fieldName.startsWith(start))) || {}).inputValue || 0);
+const add = list => list.reduce((sum, n) => sum + n, 0);
+const sumOf = (section, start) => add(parts(section, start).flatMap(e => e.subFields.map(s => Number(s.inputValue) || 0)));
+const show = n => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-<div class="container py-4" style="max-width: 960px;">
+const season = value('Form applied', 'Sugar Season');
+const month = value('Form applied', 'Month');
+const releases = parts('Dispatches', '6.1.');
+const domestic = add(releases.map(e => figure(e, 'Qty Dispatched')));
+const hsn = sumOf('Dispatches', 'HSN');
+const seasons = parts('Cane Dues', 'Sugar Season');
 
-  <% if (activeDraft) { %>
-    <div class="draft-banner">
-      <div class="draft-banner-icon"><i class="bi bi-archive-fill"></i></div>
-      <div class="draft-banner-text">
-        <span>Loaded from draft</span>
-        <strong><%= activeDraft.name %></strong>
+const KEY_FIGURES = [
+  ['Cane crushed', Number(value('Cane Crushed', 'Cane Crushed')), 'MT'],
+  ['White / refined sugar, sum of 2(I)', sumOf('Production', '2(I)'), 'MT'],
+  ['Raw sugar, sum of 2(II)', sumOf('Production', '2(II)'), 'MT'],
+  ['Domestic dispatch, 6.1.1 to 6.1.4', domestic, 'MT'],
+  ['HSN sales', hsn, 'MT'],
+  ['Packed', add(entries('Packing').map(e => Number(e.inputValue) || 0)), 'MT'],
+  ['Cane price payable, month', figure(seasons[0], 'Cane Price Payable'), '\u20b9 Cr'],
+  ['Cane price paid, month', figure(seasons[0], 'Cane Price Paid'), '\u20b9 Cr']
+];
+
+/* Hints only. None of them stops the return from being sent. */
+const warnings = [];
+if (Math.abs(domestic - hsn) > 0.005) warnings.push(`HSN sales (${show(hsn)}) and domestic dispatch 6.1.1 to 6.1.4 (${show(domestic)}) differ.`);
+releases.forEach(e => {
+  const released = figure(e, 'Release order - Qty');
+  if (released > 0 && figure(e, 'Qty Dispatched') > released) warnings.push(`${e.fieldName.split(' ')[0]}: more was dispatched than released.`);
+});
+parts('Production', '4. Recovery').forEach(e => e.subFields.forEach(s => {
+  if (Number(s.inputValue) > 100) warnings.push(`${s.fieldName.split(' - ')[0]} is over 100%.`);
+}));
+seasons.forEach(e => {
+  if (figure(e, 'Cane Price Paid') > figure(e, 'Cane Price Payable')) warnings.push(`${e.fieldName}: cane price paid is more than payable.`);
+  if (figure(e, 'Sugar Recovery') > 100) warnings.push(`${e.fieldName}: sugar recovery is over 100%.`);
+});
+['6.3', '6.4', '6.5'].forEach(start => parts('Dispatches', start).forEach(e => {
+  if (figure(e, 'Qty') > 0 && e.subFields[0].inputValue === '0') warnings.push(`${start}, row ${e.serialNumber}: quantity without a plant code.`);
+}));
+
+const file = `P2_${user.plantCode}_${season}_${month}.json`.replace(/[^\w.-]+/g, '_');
+%>
+<%- include('partials/header', { pageTitle: 'Review your return' }) %>
+<%- include('partials/navbar') %>
+
+<main id="main" class="page" tabindex="-1">
+  <h1>Review before sending</h1>
+  <p class="lead-note">These are the exact figures NSWS receives. Compare them with your register. Nothing has been sent yet.</p>
+
+  <% if (earlier) { %>
+    <div class="notice is-bad" id="earlierFiling">
+      <div>
+        <strong><%- include('partials/period', { season, month }) %> has already been filed.</strong>
+        <p>Filed on <%- include('partials/when', { at: earlier.createdAt }) %>. Acknowledgement ID <%- include('partials/copy-id', { value: earlier.uniqueId || 'not stored' }) %></p>
+        <p>NSWS cannot withdraw or replace a return. Sending this one files the month a second time.
+          <% if (earlier._id) { %><a href="/past-requests/<%= earlier._id %>">Look at the filed return</a><% } %></p>
       </div>
-      <a href="/drafts" class="draft-banner-link">All Drafts <i class="bi bi-arrow-right"></i></a>
     </div>
   <% } %>
 
-  <!-- Preview Header -->
-  <div class="preview-header">
-    <div class="label">
-      <div class="preview-header-icon">
-        <i class="bi bi-file-earmark-code"></i>
-      </div>
-      <div>
-        <span style="font-weight:600;">Final P2 JSON Payload</span>
-        <span class="preview-header-sub">Ready for NSWS submission</span>
-      </div>
-    </div>
-    <span class="pill pill-success pill-glow"><i class="bi bi-check-circle me-1"></i>Valid</span>
+  <div class="notice" id="draftBar"<%- activeDraft ? '' : ' hidden' %>>
+    <span>From draft <strong id="draftBarName"><%= activeDraft ? activeDraft.name : '' %></strong></span>
+    <button type="button" class="btn btn-quiet btn-sm" id="saveAsNew">Save as a new draft</button>
   </div>
 
-  <!-- JSON Display -->
-  <div class="json-preview-wrap">
-    <div class="json-preview-toolbar">
-      <div class="preview-tabs">
-        <button type="button" class="preview-tab active" data-pane="paneSummary"><i class="bi bi-list-check me-1"></i> Review</button>
-        <button type="button" class="preview-tab" data-pane="paneJson"><i class="bi bi-braces me-1"></i> Raw JSON</button>
-      </div>
-      <button class="json-copy-btn" onclick="copyJson()" title="Copy JSON to clipboard">
-        <i class="bi bi-clipboard"></i>
-      </button>
-    </div>
+  <section class="sec summary" aria-label="Summary">
+    <dl class="ident">
+      <div><dt>Plant</dt><dd><%= value('Sugar Mill', 'Plant Name') %> (<%= value('Sugar Mill', 'Plant Code') %>)</dd></div>
+      <div><dt>Undertaking</dt><dd><%= value('Sugar Mill', 'Name of') %></dd></div>
+      <div><dt>Month</dt><dd><%- include('partials/period', { season, month }) %></dd></div>
+      <div><dt>Sugar season</dt><dd><%= season %></dd></div>
+    </dl>
+    <dl class="key-figures">
+      <% KEY_FIGURES.forEach(([label, n, unit]) => { %><div><dt><%= label %></dt><dd><%= show(n) %> <span class="unit"><%= unit %></span></dd></div><% }); %>
+    </dl>
+    <% if (warnings.length) { %>
+      <div class="notice is-warn"><div>
+        <strong>Points to check</strong>
+        <ul><% warnings.forEach(w => { %><li><%= w %></li><% }); %></ul>
+        <p>These are hints. If the figures are right, you can send the return as it is.</p>
+      </div></div>
+    <% } %>
+  </section>
 
-    <div class="preview-pane" id="paneSummary">
-      <% jsonData[0].forms[0].sections.forEach((section, si) => { %>
-        <div class="rev-section">
-          <div class="rev-section-head"><span class="rev-section-num"><%= si + 1 %></span><%= section.sectionName %></div>
-          <table class="rev-table">
-            <tbody>
-              <% section.fieldResponses.forEach(fr => { %>
-                <% if (fr.subFields) { %>
-                  <tr class="rev-group">
-                    <td colspan="2">
-                      <%= fr.fieldName %><% if (fr.serialNumber) { %> <span class="rev-serial">#<%= fr.serialNumber %></span><% } %>
-                    </td>
-                  </tr>
-                  <% fr.subFields.forEach(sf => { %>
-                    <tr>
-                      <td class="rev-key rev-key-sub"><%= sf.fieldName %></td>
-                      <td class="rev-val"><%= sf.inputValue %></td>
-                    </tr>
-                  <% }); %>
-                <% } else if (fr.fieldName === 'Select') { %>
-                  <tr>
-                    <td class="rev-key">Selected sub-sections</td>
-                    <td class="rev-val">
-                      <% const picked = JSON.parse(fr.inputValue || '[]'); %>
-                      <% if (!picked.length) { %><em class="rev-empty">none</em><% } %>
-                      <% picked.forEach(p => { %><span class="rev-chip"><%= p %></span><% }); %>
-                    </td>
-                  </tr>
-                <% } else { %>
-                  <tr>
-                    <td class="rev-key"><%= fr.fieldName %></td>
-                    <td class="rev-val"><%= fr.inputValue %></td>
-                  </tr>
-                <% } %>
-              <% }); %>
-            </tbody>
-          </table>
-        </div>
-      <% }); %>
+  <div class="review-bar">
+    <div class="seg" role="group" aria-label="View">
+      <button type="button" data-view="figuresView" aria-pressed="true">All figures</button>
+      <button type="button" data-view="jsonView" aria-pressed="false">Raw JSON</button>
     </div>
-
-    <div class="preview-pane json-preview" id="paneJson" hidden>
-      <pre id="jsonContent"><%= p2Json %></pre>
-    </div>
+    <label class="check-line" data-with="figuresView"><input type="checkbox" class="form-check-input" id="hideZeros"> Hide values filed as zero</label>
+    <span class="button-row" data-with="jsonView" hidden>
+      <button type="button" class="btn btn-quiet btn-sm" data-copy-from="jsonContent">Copy</button>
+      <button type="button" class="btn btn-quiet btn-sm" data-download-from="jsonContent" data-filename="<%= file %>">Download .json</button>
+    </span>
   </div>
+  <div id="figuresView"><%- include('partials/return-sections', { sections }) %></div>
+  <pre id="jsonView" class="json" tabindex="0" aria-label="The JSON that is sent" hidden><code id="jsonContent"><%= p2Json %></code></pre>
+</main>
 
-  <!-- Floating Action Bar -->
-  <div class="action-bar">
-    <form method="POST" action="/back-to-edit">
-      <button type="submit" class="btn btn-ghost">
-        <i class="bi bi-pencil-square me-1"></i> Back to Edit
-      </button>
-    </form>
-    <div class="d-flex gap-2 flex-wrap justify-content-end">
-      <button class="btn btn-draft" onclick="openDraftModal()">
-        <i class="bi bi-archive me-1"></i> Save as Draft
-      </button>
-      <form method="POST" action="/send" id="sendForm">
-        <button type="submit" class="btn btn-send" id="sendBtn">
-          <i class="bi bi-send-fill me-1"></i> Send to NSWS
-        </button>
-      </form>
-    </div>
-  </div>
+<div class="actions" role="region" aria-label="Edit, save or send">
+  <form method="POST" action="/back-to-edit" class="actions-status"><button type="submit" class="btn btn-quiet">Edit</button></form>
+  <button type="button" class="btn btn-quiet" id="saveDraft">Save draft</button>
+  <button type="button" class="btn btn-main" data-dialog-open="sendDialog">Send to NSWS</button>
 </div>
 
-<!-- Save as Draft Modal -->
-<div class="modal-overlay" id="draftModal">
-  <div class="modal-card">
-    <div class="modal-header-custom">
-      <div class="modal-icon"><i class="bi bi-archive"></i></div>
-      <h5>Save as Draft</h5>
-      <p>Give your draft a name so you can find it later</p>
-    </div>
-    <div class="modal-body-custom">
-      <label class="form-label">Draft Name <span style="color:var(--danger)">*</span></label>
-      <input type="text" id="draftNameInput" class="form-control" placeholder="e.g., October 2025 — partial data" maxlength="100" autofocus>
-      <div class="draft-name-hint">
-        <i class="bi bi-lightbulb-fill me-1" style="color:var(--warning)"></i>
-        Tip: Include the month/season for easy identification
+<dialog class="dlg" id="sendDialog" aria-labelledby="sendTitle" aria-describedby="sendText">
+  <form method="POST" action="/send" id="sendForm" data-once>
+    <h2 id="sendTitle">Send this return to NSWS?</h2>
+    <dl class="ident">
+      <div><dt>Plant</dt><dd><%= value('Sugar Mill', 'Plant Name') %> (<%= value('Sugar Mill', 'Plant Code') %>)</dd></div>
+      <div><dt>Month</dt><dd><%- include('partials/period', { season, month }) %></dd></div>
+      <div><dt>Sugar season</dt><dd><%= season %></dd></div>
+    </dl>
+    <p id="sendText"><strong>A return that has been filed cannot be withdrawn or changed.</strong></p>
+    <% if (earlier) { %>
+      <div class="notice is-bad">
+        <label class="check-line"><input type="checkbox" class="form-check-input" id="fileAgain" required>
+          <span><%- include('partials/period', { season, month }) %> was filed on <%- include('partials/when', { at: earlier.createdAt }) %>. I want to file it a second time.</span></label>
       </div>
-      <div id="draftError" class="alert-modern alert-danger-modern mt-2" style="display:none;"></div>
+    <% } %>
+    <div class="dlg-actions">
+      <button type="button" class="btn btn-quiet" data-dialog-close autofocus>Go back</button>
+      <button type="submit" class="btn btn-main" id="sendBtn" data-busy="Sending, up to 30 seconds&hellip;">Send return</button>
     </div>
-    <div class="modal-footer-custom">
-      <button class="btn btn-ghost" onclick="closeDraftModal()">Cancel</button>
-      <% if (activeDraft) { %>
-        <button class="btn btn-glass" id="updateDraftBtn" onclick="updateDraft('<%= activeDraft._id %>')">
-          <i class="bi bi-arrow-repeat me-1"></i> Update Existing
-        </button>
-      <% } %>
-      <button class="btn btn-accent" id="saveDraftBtn" onclick="saveDraft()">
-        <i class="bi bi-archive me-1"></i> Save Draft
-      </button>
-    </div>
-  </div>
-</div>
+  </form>
+</dialog>
 
-<!-- Toast Notification -->
-<div class="toast-container" id="toastContainer"></div>
-
-<script>
-document.querySelectorAll('.preview-tab').forEach(function (tab) {
-  tab.addEventListener('click', function () {
-    document.querySelectorAll('.preview-tab').forEach(function (t) { t.classList.toggle('active', t === tab); });
-    document.querySelectorAll('.preview-pane').forEach(function (p) {
-      if (p.id === tab.dataset.pane) { p.removeAttribute('hidden'); } else { p.setAttribute('hidden', ''); }
-    });
-  });
-});
-
-function copyJson() {
-  const json = document.getElementById('jsonContent').textContent;
-  navigator.clipboard.writeText(json).then(() => {
-    const btn = document.querySelector('.json-copy-btn');
-    const origHtml = btn.innerHTML;
-    btn.innerHTML = '<i class="bi bi-check-lg"></i>';
-    btn.classList.add('copied');
-    setTimeout(() => { btn.innerHTML = origHtml; btn.classList.remove('copied'); }, 2000);
-    showToast('JSON copied to clipboard!', 'success');
-  });
-}
-
-document.getElementById('sendForm').addEventListener('submit', function() {
-  const btn = document.getElementById('sendBtn');
-  btn.disabled = true;
-  btn.innerHTML = '<span class="spinner-dot"></span><span class="spinner-dot"></span><span class="spinner-dot"></span> Sending to NSWS';
-});
-
-// --- Draft Modal ---
-function openDraftModal() {
-  const modal = document.getElementById('draftModal');
-  modal.classList.add('active');
-  setTimeout(() => {
-    document.getElementById('draftNameInput').focus();
-  }, 100);
-  document.getElementById('draftError').style.display = 'none';
-}
-
-function closeDraftModal() {
-  document.getElementById('draftModal').classList.remove('active');
-}
-
-document.getElementById('draftModal').addEventListener('click', function(e) {
-  if (e.target === this) closeDraftModal();
-});
-
-document.addEventListener('keydown', function(e) {
-  if (e.key === 'Escape') closeDraftModal();
-  if (e.key === 'Enter' && document.getElementById('draftModal').classList.contains('active')) {
-    e.preventDefault();
-    saveDraft();
-  }
-});
-
-async function saveDraft() {
-  const name = document.getElementById('draftNameInput').value.trim();
-  const errEl = document.getElementById('draftError');
-  if (!name) {
-    errEl.innerHTML = '<i class="bi bi-exclamation-circle me-1"></i> Please enter a draft name.';
-    errEl.style.display = 'flex';
-    document.getElementById('draftNameInput').focus();
-    return;
-  }
-
-  const btn = document.getElementById('saveDraftBtn');
-  btn.disabled = true;
-  btn.innerHTML = '<span class="spinner-dot"></span><span class="spinner-dot"></span><span class="spinner-dot"></span> Saving';
-
-  try {
-    const res = await fetch('/drafts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name })
-    });
-    const data = await res.json();
-    if (data.success) {
-      closeDraftModal();
-      showToast('Draft saved successfully!', 'success');
-    } else {
-      errEl.innerHTML = '<i class="bi bi-exclamation-circle me-1"></i> ' + (data.error || 'Failed to save.');
-      errEl.style.display = 'flex';
-    }
-  } catch (err) {
-    errEl.innerHTML = '<i class="bi bi-exclamation-circle me-1"></i> Network error. Please try again.';
-    errEl.style.display = 'flex';
-  } finally {
-    btn.disabled = false;
-    btn.innerHTML = '<i class="bi bi-archive me-1"></i> Save Draft';
-  }
-}
-
-async function updateDraft(draftId) {
-  const btn = document.getElementById('updateDraftBtn');
-  btn.disabled = true;
-  btn.innerHTML = '<span class="spinner-dot"></span><span class="spinner-dot"></span><span class="spinner-dot"></span> Updating';
-  const errEl = document.getElementById('draftError');
-
-  try {
-    const name = document.getElementById('draftNameInput').value.trim();
-    const res = await fetch('/drafts/' + draftId, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: name || undefined })
-    });
-    const data = await res.json();
-    if (data.success) {
-      closeDraftModal();
-      showToast('Draft updated!', 'success');
-    } else {
-      errEl.innerHTML = '<i class="bi bi-exclamation-circle me-1"></i> ' + (data.error || 'Failed to update.');
-      errEl.style.display = 'flex';
-    }
-  } catch (err) {
-    errEl.innerHTML = '<i class="bi bi-exclamation-circle me-1"></i> Network error.';
-    errEl.style.display = 'flex';
-  } finally {
-    btn.disabled = false;
-    btn.innerHTML = '<i class="bi bi-arrow-repeat me-1"></i> Update Existing';
-  }
-}
-
-function showToast(message, type) {
-  const container = document.getElementById('toastContainer');
-  const toast = document.createElement('div');
-  toast.className = 'toast-notification toast-' + type;
-  const icon = type === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-circle-fill';
-  toast.innerHTML = '<i class="bi ' + icon + ' me-2"></i><span>' + message + '</span>';
-  container.appendChild(toast);
-  requestAnimationFrame(() => toast.classList.add('show'));
-  setTimeout(() => {
-    toast.classList.remove('show');
-    setTimeout(() => toast.remove(), 300);
-  }, 3500);
-}
-</script>
-<%- include('partials/footer') %>
+<%- include('partials/draft-dialog') %>
+<script type="application/json" id="previewData"><%- JSON.stringify({
+  user: String(user._id), draft: activeDraft ? { id: String(activeDraft._id), name: activeDraft.name } : null,
+  suggestion: `${month} ${season}`
+}).replace(/</g, '\\u003c') %></script>
+<%- include('partials/footer', { scripts: ['preview'] }) %>

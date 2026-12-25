@@ -1,67 +1,101 @@
 #!/bin/bash
 # ============================================
-# Deploy P2 Form App to Ubuntu/Debian VPS
-# (DigitalOcean, AWS EC2, Azure VM, etc.)
-# Run: bash deploy-vps.sh
+# Sets up the P2 Form App on an Ubuntu/Debian droplet.
+# Run as the user the app should run as:  bash deploy-vps.sh
+#
+# Safe to run again: it only adds what is missing, then restarts the app.
+# After this first setup, updates come from GitHub (.github/workflows/deploy.yml).
 # ============================================
 
-set -e
+set -euo pipefail
+cd "$(dirname "$0")"
+APP_DIR=$PWD
 
-echo "=== P2 Form App — VPS Deployment ==="
-
-# 1. Update system
-echo "[1/6] Updating system..."
-sudo apt update && sudo apt upgrade -y
-
-# 2. Install Node.js 20
-echo "[2/6] Installing Node.js 20..."
-if ! command -v node &> /dev/null; then
-  curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-  sudo apt install -y nodejs
-fi
-echo "Node: $(node -v) | npm: $(npm -v)"
-
-# 3. Install PM2 (process manager)
-echo "[3/6] Installing PM2..."
-sudo npm install -g pm2
-
-# 4. Install dependencies
-echo "[4/6] Installing app dependencies..."
-npm ci --omit=dev
-
-# 5. Setup .env & logs
-mkdir -p logs
 if [ ! -f .env ]; then
-  echo "[!] No .env file found. Copy .env.example to .env and fill in your values."
   cp .env.example .env
-  echo "[!] Edit .env now: nano .env"
+  chmod 600 .env
+  echo "Created .env. Fill it in (nano .env), then run this script again."
   exit 1
 fi
 
-# 6. Start with PM2
-echo "[5/6] Starting app with PM2..."
-# We use ecosystem.config.js from now on, which stabilizes environment variables
-pm2 stop p2-form-app 2>/dev/null || true
-pm2 delete p2-form-app 2>/dev/null || true
-# Stop any rogue running processes on ID 0 or server
-pm2 delete 0 2>/dev/null || true
-pm2 delete server 2>/dev/null || true
+echo "[1/6] Swap space"
+# Without swap, npm ci on a small droplet can run out of memory and take the app down too.
+ram_mb=$(awk '/^MemTotal/ {print int($2 / 1024)}' /proc/meminfo)
+free_mb=$(df --output=avail -m / | tail -n 1)
+if [ -n "$(tail -n +2 /proc/swaps)" ] || [ -e /swapfile ]; then
+  echo "Already set up"
+elif [ "$ram_mb" -ge 2000 ] || [ "$free_mb" -lt 3000 ]; then
+  echo "Skipped: ${ram_mb} MB RAM, ${free_mb} MB free disk"
+else
+  sudo fallocate -l 1G /swapfile
+  sudo chmod 600 /swapfile
+  sudo mkswap /swapfile > /dev/null
+  if sudo swapon /swapfile; then
+    echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab > /dev/null
+    # Swap is a safety net here, not something to use while RAM is free.
+    echo 'vm.swappiness=10' | sudo tee /etc/sysctl.d/99-p2form-swap.conf
+    sudo sysctl -q vm.swappiness=10
+  else
+    sudo rm /swapfile
+    echo "Skipped: this server does not allow a swap file"
+  fi
+fi
 
-pm2 start ecosystem.config.js --env production --update-env
+echo "[2/6] Node.js"
+if ! command -v node > /dev/null; then
+  curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+  sudo apt-get install -y nodejs
+  sudo apt-get clean
+fi
+echo "Node $(node -v)"
+# An existing Node is not upgraded, because other apps on the server may use it.
+need=$(sed -n 's/.*"node": *">=\([0-9.]*\)".*/\1/p' package.json)
+if [ "$(printf '%s\n' "$need" "$(node -p process.versions.node)" | sort -V | head -n 1)" != "$need" ]; then
+  echo "The app needs Node $need or newer. Upgrade it (see README.md), then run this script again."
+  exit 1
+fi
+
+echo "[3/6] PM2"
+command -v pm2 > /dev/null || sudo npm install -g pm2
+
+echo "[4/6] Dependencies"
+# The marker is shared with deploy.yml, which skips the installation in the same way.
+lock=$(git rev-parse HEAD:package-lock.json)
+if [ "$(cat node_modules/.lock-id 2> /dev/null || true)" = "$lock" ]; then
+  echo "Unchanged"
+else
+  npm ci --omit=dev --no-audit --no-fund
+  echo "$lock" > node_modules/.lock-id
+fi
+
+echo "[5/6] Log rotation"
+mkdir -p logs
+if [ -d /etc/logrotate.d ]; then
+  sed "s#__APP_DIR__#$APP_DIR#; s#__USER__#$(id -un) $(id -gn)#" logrotate.conf |
+    sudo tee /etc/logrotate.d/p2form > /dev/null
+  echo "Installed /etc/logrotate.d/p2form"
+else
+  echo "Skipped: logrotate is not installed (sudo apt-get install logrotate)"
+fi
+
+echo "[6/6] Starting the app"
+# Deleting first applies every setting; a reload would keep the old exec mode.
+pm2 delete p2-form-app --silent || true
+pm2 start ecosystem.config.js --env production
+# Start PM2, and with it the app, when the server boots.
+sudo env "PATH=$PATH" "$(command -v pm2)" startup systemd -u "$(id -un)" --hp "$HOME" > /dev/null
 pm2 save
-pm2 startup
 
-echo ""
-echo "=== Deployment Complete ==="
-echo "App running on port 3000"
-echo ""
-echo "Useful commands:"
-echo "  pm2 status          — check app status"
-echo "  pm2 logs p2-form-app — view logs"
-echo "  pm2 restart p2-form-app — restart app"
-echo ""
-echo "Next steps:"
-echo "  1. Setup Nginx reverse proxy (see nginx.conf)"
-echo "  2. Setup SSL with: sudo certbot --nginx -d yourdomain.com"
-echo "  3. Note your server's public IP: curl ifconfig.me"
-echo "  4. Share that IP with NSWS for whitelisting"
+for _ in $(seq 20); do
+  sleep 2
+  if curl -fs -m 5 -o /dev/null http://127.0.0.1:3000/healthz; then
+    echo
+    echo "The app is running on 127.0.0.1:3000. Next steps, see README.md:"
+    echo "  1. Nginx and HTTPS"
+    echo "  2. Give NSWS this server's public IP for whitelisting: curl -4 ifconfig.me"
+    echo "  3. npm run nsws:check"
+    exit 0
+  fi
+done
+echo "The app is not healthy (is MongoDB reachable?). See: pm2 logs p2-form-app --lines 50"
+exit 1

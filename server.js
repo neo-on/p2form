@@ -1,79 +1,61 @@
 const dns = require('dns');
 dns.setDefaultResultOrder('ipv4first'); // Force IPv4 globally to prevent IPv6 timeouts (ESOCKET)
 require('dotenv').config();
-const express = require('express');
-const session = require('express-session');
-const path = require('path');
-const compression = require('compression');
-const helmet = require('helmet');
-const { connectDB, getConnectionStatus } = require('./config/db');
-const authRoutes = require('./routes/auth');
-const formRoutes = require('./routes/form');
-const draftRoutes = require('./routes/draft');
-const submissionRoutes = require('./routes/submissions');
+// The payload falls back to today's date, which must be the date in India. Droplets run on UTC.
+process.env.TZ = 'Asia/Kolkata';
+const mongoose = require('mongoose');
+const { connectDB } = require('./config/db');
+const createApp = require('./app');
 
-const app = express();
-
-// View engine
-app.set('view engine', 'ejs');
-app.set('views', path.join(__dirname, 'views'));
-
-// Middleware
-app.use(helmet({
-  contentSecurityPolicy: {
-    directives: {
-      defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net"],
-      scriptSrcAttr: ["'unsafe-inline'"],  // Required: Helmet blocks onclick/onchange by default
-      styleSrc: ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net", "https://fonts.googleapis.com"],
-      fontSrc: ["'self'", "https://fonts.gstatic.com", "https://cdn.jsdelivr.net"],
-      imgSrc: ["'self'", "data:"],
-      connectSrc: ["'self'", "https://cdn.jsdelivr.net"]
-    }
-  }
-}));
-app.use(compression());
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
-app.use(express.json({ limit: '10mb' }));
-app.use(express.static(path.join(__dirname, 'public')));
-
-async function startServer() {
-  // Attempt MongoDB connection (non-fatal if it fails)
-  await connectDB();
-
-  // Session config — use MongoStore only if DB connected
-  const sessionConfig = {
-    secret: process.env.SESSION_SECRET,
-    resave: false,
-    saveUninitialized: false,
-    cookie: { maxAge: 1000 * 60 * 60 * 24 }
-  };
-
-  if (process.env.NODE_ENV === 'production') {
-    app.set('trust proxy', 1); // Trust first proxy (Nginx)
-    sessionConfig.cookie.secure = true; // Serve secure cookies
-  }
-
-  if (getConnectionStatus()) {
-    const MongoStore = require('connect-mongo');
-    sessionConfig.store = MongoStore.create({ mongoUrl: process.env.MONGODB_URI });
-    console.log('Using MongoStore for sessions');
-  } else {
-    console.warn('Using in-memory session store (MongoDB unavailable)');
-  }
-
-  app.use(session(sessionConfig));
-
-  // Routes
-  app.use('/', authRoutes);
-  app.use('/', formRoutes);
-  app.use('/', draftRoutes);
-  app.use('/', submissionRoutes);
-
-  const PORT = process.env.PORT || 3000;
-  app.listen(PORT, () => {
-    console.log(`P2 Form App running on http://localhost:${PORT}`);
-  });
+const missing = ['MONGODB_URI', 'SESSION_SECRET'].filter(key => !process.env[key]);
+if (missing.length && process.env.NODE_ENV === 'production') {
+  console.error(`Cannot start: ${missing.join(' and ')} not set in the environment or .env`);
+  process.exit(1);
+}
+if (/^CHANGE_ME/.test(process.env.SESSION_SECRET)) {
+  console.warn('SESSION_SECRET still has the public placeholder value from .env.example. Replace it.');
 }
 
-startServer();
+// A stray background failure must not end the process while a filing is waiting for NSWS.
+process.on('unhandledRejection', err => console.error('Unhandled rejection:', err));
+
+const PORT = process.env.PORT || 3000;
+// HOST=127.0.0.1 keeps the port private to nginx. Containers need the default.
+const server = createApp().listen(PORT, process.env.HOST, () => {
+  console.log(`P2 Form App listening on port ${server.address().port}`);
+});
+// Longer than nginx's 60s for idle upstream connections, so nginx never reuses one that
+// Node is just closing.
+server.keepAliveTimeout = 65000;
+server.on('error', err => {
+  console.error('Cannot listen:', err.message);
+  process.exit(1);
+});
+
+connectDB();
+
+/**
+ * An NSWS call can take 30 s, and cutting it off would leave the filer not knowing whether
+ * the return was recorded. Stop taking connections and let open requests finish first.
+ */
+let stopping = false;
+function shutdown(signal) {
+  if (stopping) return;
+  stopping = true;
+  console.log(`${signal}: finishing open requests`);
+
+  setTimeout(() => {
+    console.error('Requests still open after 35 s, stopping anyway');
+    process.exit(1);
+  }, 35000).unref();
+
+  // Browsers and nginx keep finished connections open, which would delay the exit.
+  const closeIdle = setInterval(() => server.closeIdleConnections(), 250);
+  server.close(async () => {
+    clearInterval(closeIdle);
+    await mongoose.disconnect().catch(() => {});
+    process.exit(0);
+  });
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);

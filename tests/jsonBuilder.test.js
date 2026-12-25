@@ -1,21 +1,127 @@
 const fs = require('fs');
 const path = require('path');
-const { buildP2Json, helpers } = require('../utils/jsonBuilder');
+const { buildP2Json, findEmptyPayloadValues, listFieldResponses, DECLARATION_TEXT, helpers } = require('../utils/jsonBuilder');
 const { normalizeFormData, CHECKBOX_FIELDS } = require('../utils/formFields');
 
-const referencePayload = JSON.parse(
-  fs.readFileSync(path.join(__dirname, 'fixtures', 'nsws-reference-payload.json'), 'utf8')
-);
+const readFixture = name => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8'));
 
-/** The exact mill account behind the known-good NSWS request. */
+/** The saveP2Data request NSWS shared with the declaration; identifiers anonymised. */
+const samplePayload = readFixture('nsws-declaration-sample.json');
+
+/** The previous, unwrapped format, still available through NSWS_PAYLOAD_SHAPE=flat. */
+const referencePayload = readFixture('nsws-reference-payload.json');
+
+const sectionOf = (payload, name) => payload[0].forms[0].sections.find(s => s.sectionName === name);
+
+/** The mill account and form input behind the NSWS sample. */
+const sampleUser = {
+  approvalId: 'M009_D001_A076', swsId: 'SW0000000000', projectNumber: 'P_14',
+  undertakingName: 'SAMPLE UNDERTAKING', plantName: 'SAMPLE PLANT', plantCode: '99999',
+  state: 'KARNATAKA', capacity: '100.00'
+};
+
+const sampleFormData = {
+  sugarSeason: '2026-27', month: 'November',
+  caneCrushedMonth: '101.11', estimatedCrushRemaining: '101.22', estimatedProductionSeason: '101.33',
+  white_from_cane: '1.11', white_from_reprocessing: '2.11', white_from_raw_procured: '3.11',
+  white_from_transferred: '4.11', white_from_own_raw: '5.11', white_from_own_raw_produced: '6.11',
+  raw_from_cane: '7.11', raw_from_reprocessing: '8.11', raw_procured_domestic: '9.11',
+  procured_internal_transfer: '10.11', procured_transfer_plant_code: '11.11',
+  procured_transfer_plant_name: 'plant 15', procured_imported_raw: '12.11',
+  div_syrup_ethanol: '13.11', div_bheavy_ethanol: '14.11', div_cheavy_ethanol: '15.11',
+  div_bheavy_sale: '16.11', div_syrup_sale: '17.11', div_cheavy_sale: '18.11',
+  ethanol_syrup: '19.11', ethanol_bheavy: '20.11', ethanol_cheavy: '21.11',
+  recovery_purity: '40.22', recovery_pol: '23.11',
+  disp_611_date: '2024-12-01', disp_611_qty_released: '1', disp_611_qty_dispatched: '25.11', disp_611_remarks: 'r1',
+  disp_612_date: '2024-12-02', disp_612_qty_released: '2', disp_612_qty_dispatched: '27.11', disp_612_remarks: 'r2',
+  disp_613_date: '2024-12-03', disp_613_qty_released: '3', disp_613_qty_dispatched: '29.11', disp_613_remarks: 'r3',
+  disp_614_date: '2024-12-04', disp_614_qty_released: '4', disp_614_qty_dispatched: '31.11', disp_614_remarks: 'r4',
+  disp_62_date: '2024-12-05', disp_62_qty: '32.11',
+  disp_63_1_plant_code: '1', disp_63_1_qty: '33.11', disp_63_2_plant_code: '2', disp_63_2_qty: '34.11', disp_63_3_plant_code: '0', disp_63_3_qty: '0',
+  disp_64_1_plant_code: '3', disp_64_1_qty: '35.11', disp_64_2_plant_code: '4', disp_64_2_qty: '36.11', disp_64_3_plant_code: '0', disp_64_3_qty: '0',
+  disp_65_1_plant_code: '5', disp_65_1_qty: '37.11', disp_65_2_plant_code: '6', disp_65_2_qty: '38.11', disp_65_3_plant_code: '0.00', disp_65_3_qty: '0.00',
+  hsn_17011490: '39.11', hsn_17019990: '40.11', hsn_others: '41.11',
+  exp_661_order_no: '1', exp_661_date: '2024-12-08', exp_661_qty_released: '42.11', exp_661_qty_dispatched: '43.11',
+  exp_662_order_no: '2', exp_662_date: '2024-12-09', exp_662_qty_released: '44.11', exp_662_qty_dispatched: '45.11',
+  exp_663_order_no: '3', exp_663_date: '2024-12-10', exp_663_qty_dispatched: '46.11', exp_663_mill_name: 'mill nammmee',
+  exp_66b_order_no: '4', exp_66b_date: '2024-12-11', exp_66b_qty_released: '47.11', exp_66b_qty_received: '48.11',
+  import_applicable: 'Yes', import_ogl_white: '49.11', import_ogl_raw: '50.11', import_aas: '51.11',
+  stock_factory_white_open: '211.11', stock_factory_biss_open: '52.11', stock_factory_biss_close: '53.11',
+  stock_factory_raw_open: '193.11', stock_godown_white_open: '54.11', stock_godown_white_close: '55.11',
+  stock_godown_biss_open: '56.11', stock_godown_biss_close: '57.11', stock_godown_raw_open: '58.11', stock_godown_raw_close: '79.33',
+  pack_jute_50: '65.22', pack_jute_100: '61.11', pack_pp_50: '62.11', pack_other: '63.11',
+  cane_current_payable: '65.11', cane_current_paid: '64.11', cane_current_farmers: '450',
+  cane_prev1_crushed: '66.22', cane_prev1_production: '67.22', cane_prev1_recovery: '68.22', cane_prev1_payable: '70.22', cane_prev1_paid: '1', cane_prev1_farmers: '450',
+  cane_prev2_crushed: '71.22', cane_prev2_production: '72.22', cane_prev2_recovery: '73.22', cane_prev2_payable: '75.22', cane_prev2_paid: '0.01', cane_prev2_farmers: '452',
+  cane_prev3_crushed: '76.22', cane_prev3_production: '77.22', cane_prev3_recovery: '78.22', cane_prev3_payable: '80.22', cane_prev3_paid: '0.01', cane_prev3_farmers: '452',
+  cane_prev4_crushed: '81.22', cane_prev4_production: '82.22', cane_prev4_recovery: '83.22', cane_prev4_payable: '85.22', cane_prev4_paid: '0.01', cane_prev4_farmers: '454',
+  declaration_certified: 'on'
+};
+
+/**
+ * The sample writes some quantities as "1" where we always send two decimals ("1.00").
+ * Quantity fields are the ones carrying a unit; codes, counts and text must match as is.
+ */
+function withTwoDecimals(node) {
+  if (Array.isArray(node)) return node.map(withTwoDecimals);
+  if (!node || typeof node !== 'object') return node;
+  const out = Object.fromEntries(Object.entries(node).map(([k, v]) => [k, withTwoDecimals(v)]));
+  if (/\((MT|in MT|in Rs Cr)\)/.test(out.fieldName || '') && /^\d+$/.test(out.inputValue || '')) {
+    out.inputValue = Number(out.inputValue).toFixed(2);
+  }
+  return out;
+}
+
+describe('utils/jsonBuilder.js — matches the NSWS sample request', () => {
+  const payload = buildP2Json(sampleUser, normalizeFormData(sampleFormData));
+
+  test('reproduces the sample: same nesting, field names, order and values', () => {
+    expect(JSON.stringify(payload, null, 1)).toBe(JSON.stringify(withTwoDecimals(samplePayload), null, 1));
+  });
+
+  test('a blank return keeps the same fields, with one row per repeatable section', () => {
+    const names = p => p[0].forms[0].sections.map(s => [s.sectionName, s.fieldResponses.map(entry =>
+      [].concat(entry).slice(0, 1).map(fr => [fr.fieldName, (fr.subFields || []).map(sf => sf.fieldName)]))]);
+    const blank = buildP2Json(sampleUser, { sugarSeason: '2026-27', month: 'November' });
+    expect(names(blank)).toEqual(names(samplePayload));
+    expect(findEmptyPayloadValues(blank)).toEqual([]);
+  });
+
+  test('every entry is wrapped in an array except the Declaration', () => {
+    for (const section of payload[0].forms[0].sections) {
+      const wrapped = section.fieldResponses.map(Array.isArray);
+      expect(new Set(wrapped)).toEqual(new Set([section.sectionName !== 'Declaration']));
+    }
+  });
+
+  test('the declaration is "Yes" only when the filer certified it', () => {
+    const answer = formData => sectionOf(buildP2Json(sampleUser, normalizeFormData(formData)), 'Declaration').fieldResponses;
+    expect(answer({ declaration_certified: 'on' })).toEqual([{ fieldName: DECLARATION_TEXT, inputValue: 'Yes' }]);
+    expect(answer({})[0].inputValue).toBe('No');
+  });
+
+  test('findEmptyPayloadValues finds blanks inside wrapped entries', () => {
+    const blankState = buildP2Json({ ...sampleUser, state: ' ' }, sampleFormData);
+    expect(findEmptyPayloadValues(blankState)).toEqual(['Sugar Mill Details > State']);
+  });
+
+  test('listFieldResponses reads both payload shapes', () => {
+    const flat = buildP2Json(sampleUser, sampleFormData, 'flat');
+    const count = p => p[0].forms[0].sections.map(s => listFieldResponses(s).length);
+    expect(count(payload)).toEqual(count(flat));
+    expect(listFieldResponses(undefined)).toEqual([]);
+  });
+});
+
+/** The exact mill account behind the previously accepted NSWS request. */
 const referenceUser = {
   approvalId: 'M009_D001_A076',
-  swsId: 'SW4110180373',
+  swsId: 'SW0000000001',
   projectNumber: 'P_1',
-  undertakingName: 'REVA KRIPA SUGARS PRIVATE LIMITED',
-  plantName: 'REVAKRIPA',
-  plantCode: '66801',
-  state: 'MADHYA PRADESH',
+  undertakingName: 'EXAMPLE SUGARS PRIVATE LIMITED',
+  plantName: 'EXAMPLE',
+  plantCode: '99998',
+  state: 'UTTAR PRADESH',
   capacity: '2500'
 };
 
@@ -185,6 +291,9 @@ const referenceFormData = {
   cane_prev4_farmers: '986'
 };
 
+/** The remaining suites describe the previous format and the rules common to both. */
+const buildFlat = (user, formData) => buildP2Json(user, formData, 'flat');
+
 /** Walks the payload and collects "section > field > subField" paths. */
 function collectPaths(payload) {
   const paths = [];
@@ -222,8 +331,8 @@ const PREV_SEASON_SUBFIELDS = [
   'Cane Price Paid (in Rs Cr) - During the Month'
 ];
 
-describe('utils/jsonBuilder.js — NSWS payload parity', () => {
-  const payload = buildP2Json(referenceUser, referenceFormData);
+describe('utils/jsonBuilder.js — previous format (NSWS_PAYLOAD_SHAPE=flat)', () => {
+  const payload = buildFlat(referenceUser, referenceFormData);
 
   test('reproduces the known-good NSWS payload exactly', () => {
     expect(payload).toEqual(referencePayload);
@@ -346,7 +455,7 @@ describe('utils/jsonBuilder.js — NSWS payload parity', () => {
 
 describe('utils/jsonBuilder.js — defaults & coercion', () => {
   test('blank form still produces a structurally valid payload with 0.00 defaults', () => {
-    const payload = buildP2Json(referenceUser, { sugarSeason: '2024-25', month: 'November' });
+    const payload = buildFlat(referenceUser, { sugarSeason: '2024-25', month: 'November' });
     const sections = payload[0].forms[0].sections;
 
     const caneCrushed = sections.find(s => s.sectionName === 'Cane Crushed');
@@ -383,7 +492,7 @@ describe('utils/jsonBuilder.js — defaults & coercion', () => {
       normalizeFormData({ sugarSeason: '2025-26' }),
       { ...referenceFormData }
     ]) {
-      const sections = buildP2Json(referenceUser, formData)[0].forms[0].sections;
+      const sections = buildFlat(referenceUser, formData)[0].forms[0].sections;
       for (const name of ['Production of white / refined / Raw Sugar from Domestic sources', 'Dispatches', 'Export']) {
         const select = sections.find(s => s.sectionName === name).fieldResponses[0];
         expect(select.fieldName).toBe('Select');
@@ -397,8 +506,8 @@ describe('utils/jsonBuilder.js — defaults & coercion', () => {
     const allOn = {};
     for (const key of CHECKBOX_FIELDS) allOn[key] = 'on';
 
-    const off = collectPaths(buildP2Json(referenceUser, normalizeFormData(base)));
-    const on = collectPaths(buildP2Json(referenceUser, normalizeFormData({ ...base, ...allOn })));
+    const off = collectPaths(buildFlat(referenceUser, normalizeFormData(base)));
+    const on = collectPaths(buildFlat(referenceUser, normalizeFormData({ ...base, ...allOn })));
     const ref = collectPaths(referencePayload);
 
     expect(off).toEqual(ref);
@@ -407,7 +516,7 @@ describe('utils/jsonBuilder.js — defaults & coercion', () => {
 
   test('Import always sends all four fields, zero-filled when not applicable', () => {
     for (const answer of ['No', '', undefined, 'Yes']) {
-      const sections = buildP2Json(referenceUser, {
+      const sections = buildFlat(referenceUser, {
         sugarSeason: '2025-26',
         import_applicable: answer
       })[0].forms[0].sections;
@@ -424,7 +533,7 @@ describe('utils/jsonBuilder.js — defaults & coercion', () => {
   });
 
   test('Import quantities are zeroed when the mill answers "No", even if values were typed', () => {
-    const sections = buildP2Json(referenceUser, {
+    const sections = buildFlat(referenceUser, {
       sugarSeason: '2025-26',
       import_applicable: 'No',
       import_ogl_white: '120.50',
@@ -435,14 +544,14 @@ describe('utils/jsonBuilder.js — defaults & coercion', () => {
     expect(importSection.fieldResponses.slice(1).map(fr => fr.inputValue)).toEqual(['0.00', '0.00', '0.00']);
   });
 
-  test('month is uppercased for NSWS', () => {
-    const payload = buildP2Json(referenceUser, { sugarSeason: '2025-26', month: 'February' });
+  test('month is uppercased in the previous format', () => {
+    const payload = buildFlat(referenceUser, { sugarSeason: '2025-26', month: 'February' });
     const applied = payload[0].forms[0].sections[0];
     expect(applied.fieldResponses[1].inputValue).toBe('FEBRUARY');
   });
 
   test('cane dues seasons are derived from the selected sugar season', () => {
-    const payload = buildP2Json(referenceUser, { sugarSeason: '2025-26' });
+    const payload = buildFlat(referenceUser, { sugarSeason: '2025-26' });
     const caneDues = payload[0].forms[0].sections.find(s => s.sectionName === 'Cane Dues Data');
     expect(caneDues.fieldResponses.map(fr => fr.fieldName)).toEqual([
       'Sugar Season - 2025-26',
@@ -454,7 +563,7 @@ describe('utils/jsonBuilder.js — defaults & coercion', () => {
   });
 
   test('serial rows are renumbered contiguously and blank rows are skipped', () => {
-    const payload = buildP2Json(referenceUser, {
+    const payload = buildFlat(referenceUser, {
       sugarSeason: '2025-26',
       disp_63_enabled: true,
       disp_63_1_plant_code: '',

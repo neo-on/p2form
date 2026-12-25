@@ -1,0 +1,48 @@
+<%# The filed figures, section by section, with the field names NSWS uses. Takes `sections`. %>
+<%
+const isZero = v => /^0(\.0+)?$/.test(String(v));
+const isDate = v => /^\d{2}\/\d{2}\/\d{4}$/.test(String(v));
+const isFigure = v => /^\d+(\.\d+)?$/.test(String(v));
+const line = (label, value, zero) => ({ label, value, zero });
+
+const blocks = (sections || []).map(section => {
+  const groups = [];
+  /* Older returns hold plain entries, newer ones wrap each entry in an array. */
+  (section.fieldResponses || []).flat().forEach(entry => {
+    if (!entry || entry.fieldName === 'Select') return; // Always the full list, so no information.
+    if (entry.subFields) {
+      const values = entry.subFields.map(s => s.inputValue);
+      /* The payload needs a date even where nothing was entered. Such a date means nothing. */
+      const empty = values.every(v => isZero(v) || isDate(v));
+      groups.push({
+        title: entry.fieldName + (entry.serialNumber ? `, row ${entry.serialNumber}` : ''), empty,
+        note: 'nothing entered, filed as zero' + (values.some(isDate) ? ' with an automatic date' : ''),
+        lines: entry.subFields.map(s => line(s.fieldName, s.inputValue, empty || isZero(s.inputValue)))
+      });
+    } else {
+      const last = groups[groups.length - 1];
+      const target = last && !last.title ? last : (groups.push({ title: '', lines: [] }), groups[groups.length - 1]);
+      target.lines.push(line(entry.fieldName, entry.inputValue, isZero(entry.inputValue)));
+    }
+  });
+  return { name: section.sectionName, groups, zeros: groups.flatMap(g => g.lines).filter(l => l.zero).length };
+});
+%>
+<div class="figures" id="figures">
+  <% blocks.forEach((block, i) => { %>
+    <section class="sec">
+      <h2><span class="sec-num"><%= i + 1 %></span> <%= block.name.replace(/\s*-\s*$/, '') %></h2>
+      <table class="review">
+        <% block.groups.forEach(g => { %>
+          <tbody<%- g.empty ? ' class="is-zero"' : '' %>>
+            <% if (g.title) { %><tr><th colspan="2" scope="colgroup" class="group"><%= g.title %><% if (g.empty) { %> <span class="empty-tag"><%= g.note %></span><% } %></th></tr><% } %>
+            <% g.lines.forEach(l => { %>
+              <tr<%- l.zero ? ' class="is-zero"' : '' %>><th scope="row"><%= l.label %></th><td<%- isFigure(l.value) || isDate(l.value) ? ' class="num"' : '' %>><%= l.value %></td></tr>
+            <% }); %>
+          </tbody>
+        <% }); %>
+      </table>
+      <% if (block.zeros) { %><p class="zero-note"><%= block.zeros %> value<%= block.zeros === 1 ? '' : 's' %> hidden here, filed as zero.</p><% } %>
+    </section>
+  <% }); %>
+</div>

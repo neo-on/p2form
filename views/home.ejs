@@ -1,740 +1,447 @@
-<%- include('partials/header') %>
 <%
 const f = (typeof formData !== 'undefined' && formData) ? formData : {};
+const activeDraft = (typeof draft !== 'undefined' && draft) ? draft : null;
+const messages = (typeof errors !== 'undefined' && errors) ? errors : [];
+const isNew = Object.keys(f).length === 0;
 
-function esc(s) {
-  return String(s === undefined || s === null ? '' : s)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
+const MONTH_LIST = ['October', 'November', 'December', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September'];
+
+/* Months turn over on Indian time, not on the server's clock. */
+const today = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+const seasonOf = d => { const y = d.getUTCFullYear() - (d.getUTCMonth() < 9 ? 1 : 0); return `${y}-${String(y + 1).slice(-2)}`; };
+const lastMonth = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1));
+
+/* A return is filed after the month has ended. Entries that already exist are never changed. */
+const season = isNew ? seasonOf(lastMonth) : (f.sugarSeason || '');
+const month = isNew ? MONTH_LIST[(lastMonth.getUTCMonth() + 3) % 12] : (f.month || '');
+
+const newest = parseInt(seasonOf(today), 10);
+const seasons = Array.from({ length: 6 }, (_, i) => `${newest - i}-${String(newest - i + 1).slice(-2)}`);
+if (season && !seasons.includes(season)) seasons.push(season);
+
+const esc = s => String(s === undefined || s === null ? '' : s)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const filled = name => String(f[name] === undefined || f[name] === null ? '' : f[name]).trim() !== '';
 
 /** Drafts may hold DD/MM/YYYY; <input type="date"> needs YYYY-MM-DD. */
-function toDateInput(v) {
-  const s = String(v === undefined || v === null ? '' : v).trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+const toDateInput = v => {
+  const s = String(v || '').trim();
   const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s);
-  return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
-}
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : (/^\d{4}-\d{2}-\d{2}$/.test(s) ? s : '');
+};
 
-/** Numeric quantity field. */
-function numField(name, label, opts) {
-  const o = opts || {};
-  const col = o.col || 'col-sm-6 col-lg-4';
-  const unit = o.unit === undefined ? 'MT' : o.unit;
-  const tip = o.tip ? ` <i class="bi bi-info-circle fld-tip" data-tip="${esc(o.tip)}" tabindex="0"></i>` : '';
-  return `<div class="${col}">
-    <div class="fld">
-      <label class="fld-label" for="${esc(name)}">${esc(label)}${tip}</label>
-      <div class="fld-wrap${unit ? ' has-unit' : ''}">
-        <input type="text" id="${esc(name)}" name="${esc(name)}" value="${esc(f[name] || '')}"
-               class="form-control fld-input js-num" inputmode="decimal" autocomplete="off" placeholder="0.00">
-        ${unit ? `<span class="fld-unit">${esc(unit)}</span>` : ''}
-      </div>
-    </div>
-  </div>`;
-}
+/* The server reports problems as sentences. Each is matched to its field, so that it can
+   be shown there and the summary can link to it. */
+const DATE_FIELDS = [
+  ['6.1.1', 'disp_611_date'], ['6.1.2', 'disp_612_date'], ['6.1.3', 'disp_613_date'], ['6.1.4', 'disp_614_date'],
+  ['6.2 ', 'disp_62_date'], ['6.6 (a)(iii)', 'exp_663_date'], ['6.6 (a)(ii)', 'exp_662_date'], ['6.6 (a)(i)', 'exp_661_date'], ['6.6 (b)', 'exp_66b_date']
+];
+const problems = messages.map(text => {
+  let field = '';
+  const named = / \((\w+)\)\.$/.exec(text);
+  if (named) return { text: text.replace(named[0], '.'), field: named[1] };
+  if (/^Enter the date for/.test(text)) field = (DATE_FIELDS.find(([label]) => text.includes(label)) || [])[1] || '';
+  else if (/sugar season/i.test(text)) field = 'sugarSeason';
+  else if (/month\.$/i.test(text) && !/cane crushed/i.test(text)) field = 'month';
+  else if (/cane crushed/i.test(text)) field = 'caneCrushedMonth';
+  else if (/declaration/i.test(text)) field = 'declaration_certified';
+  return { text, field };
+});
+const problemFor = name => (problems.find(p => p.field === name) || {}).text || '';
+const errorAttrs = (name, hint) => {
+  const ids = [hint, problemFor(name) && `${name}-err`].filter(Boolean).join(' ');
+  return (problemFor(name) ? ' aria-invalid="true"' : '') + (ids ? ` aria-describedby="${ids}"` : '');
+};
+const errorText = name => problemFor(name) ? `<p class="fld-msg err" id="${name}-err">${esc(problemFor(name))}</p>` : '';
 
-/** Whole-number field (counts). */
-function intField(name, label, opts) {
-  const o = opts || {};
-  const col = o.col || 'col-sm-6 col-lg-4';
-  return `<div class="${col}">
-    <div class="fld">
-      <label class="fld-label" for="${esc(name)}">${esc(label)}</label>
-      <div class="fld-wrap">
-        <input type="text" id="${esc(name)}" name="${esc(name)}" value="${esc(f[name] || '')}"
-               class="form-control fld-input js-int" inputmode="numeric" autocomplete="off" placeholder="0">
-      </div>
-    </div>
-  </div>`;
-}
+/* The bare input. `kind`: num (two decimals), int (whole number), text or date. */
+const input = (name, kind, attrs) => {
+  const common = `id="${name}" name="${name}" autocomplete="off"${errorAttrs(name)}${attrs || ''}`;
+  if (kind === 'date') return `<input type="date" class="form-control" max="9999-12-31" value="${esc(toDateInput(f[name]))}" ${common}>`;
+  if (kind === 'text') return `<input type="text" class="form-control" maxlength="200" value="${esc(f[name])}" ${common}>`;
+  return `<input type="text" class="form-control js-${kind}" inputmode="${kind === 'int' ? 'numeric' : 'decimal'}" value="${esc(f[name])}" ${common}>`;
+};
 
-/** Free-text field. */
-function textField(name, label, opts) {
-  const o = opts || {};
-  const col = o.col || 'col-sm-6 col-lg-4';
-  return `<div class="${col}">
-    <div class="fld">
-      <label class="fld-label" for="${esc(name)}">${esc(label)}</label>
-      <div class="fld-wrap">
-        <input type="text" id="${esc(name)}" name="${esc(name)}" value="${esc(f[name] || '')}"
-               class="form-control fld-input" autocomplete="off" placeholder="${esc(o.placeholder || '')}">
-      </div>
-    </div>
-  </div>`;
-}
-
-/** Date field — native picker, submitted as YYYY-MM-DD and normalised server-side. */
-function dateField(name, label, opts) {
-  const o = opts || {};
-  const col = o.col || 'col-sm-6 col-lg-4';
-  return `<div class="${col}">
-    <div class="fld">
-      <label class="fld-label" for="${esc(name)}">${esc(label)}</label>
-      <div class="fld-wrap">
-        <input type="date" id="${esc(name)}" name="${esc(name)}" value="${esc(toDateInput(f[name]))}"
-               class="form-control fld-input js-date">
-      </div>
-    </div>
-  </div>`;
-}
+/* A label with its input and unit. In a .ledger it is one ruled row, in .fields a small stack. */
+const row = ([name, label, unit, kind], required) => `<div class="fld">
+  <label for="${name}">${label}${required ? ' <span class="req">(required)</span>' : ''}</label>
+  <div class="ctl">${input(name, kind || 'num', required ? ' aria-required="true"' : '')}${unit ? `<span class="unit">${unit}</span>` : ''}</div>${errorText(name)}
+</div>`;
+const rows = list => list.map(item => row(item)).join('\n');
 
 const SECTIONS = [
-  { id: 'sec-period',     num: 1, icon: 'bi-calendar-event', title: 'Filing Period' },
-  { id: 'sec-cane',       num: 2, icon: 'bi-speedometer2',   title: 'Cane Crushed' },
-  { id: 'sec-production', num: 3, icon: 'bi-gear-wide-connected', title: 'Production' },
-  { id: 'sec-dispatches', num: 4, icon: 'bi-truck',          title: 'Dispatches' },
-  { id: 'sec-export',     num: 5, icon: 'bi-box-arrow-up-right', title: 'Export' },
-  { id: 'sec-import',     num: 6, icon: 'bi-box-arrow-in-down-right', title: 'Import' },
-  { id: 'sec-stock',      num: 7, icon: 'bi-boxes',          title: 'Stock of Sugar' },
-  { id: 'sec-packing',    num: 8, icon: 'bi-bag-check',      title: 'Packing Details' },
-  { id: 'sec-dues',       num: 9, icon: 'bi-cash-stack',     title: 'Cane Dues Data' },
-  { id: 'sec-declaration', num: 10, icon: 'bi-shield-check',  title: 'Declaration' }
+  ['sec-period', 'Filing period'], ['sec-cane', 'Cane crushed'], ['sec-production', 'Production'],
+  ['sec-dispatches', 'Dispatches'], ['sec-export', 'Export'], ['sec-import', 'Import'], ['sec-stock', 'Stock of sugar'],
+  ['sec-packing', 'Packing'], ['sec-dues', 'Cane dues'], ['sec-declaration', 'Declaration']
 ];
+
+/* `total` adds the rows up on screen, to compare with the paper. It is not filed. */
+const PRODUCTION = [
+  { toggle: 'prod_white_enabled', title: '2(I) White / refined sugar', total: true, rows: [
+    ['white_from_cane', 'a) From cane', 'MT'],
+    ['white_from_reprocessing', 'b) From reprocessing unmarketable old sugar', 'MT'],
+    ['white_from_raw_procured', 'c) From raw procured from other domestic sugar mills', 'MT'],
+    ['white_from_transferred', 'c(1) From transferred white sugar from other domestic sugar mills', 'MT'],
+    ['white_from_own_raw', 'c(2) From raw sugar used from own stock', 'MT'],
+    ['white_from_own_raw_produced', 'c(3) White sugar produced from own stock of raw sugar', 'MT']
+  ] },
+  { toggle: 'prod_raw_enabled', title: '2(II) Raw sugar', total: true, rows: [
+    ['raw_from_cane', 'a) From cane', 'MT'],
+    ['raw_from_reprocessing', 'b) From reprocessing unmarketable old sugar', 'MT'],
+    ['raw_procured_domestic', 'c) Raw sugar procured from other domestic sugar mills', 'MT']
+  ] },
+  { toggle: 'prod_procured_enabled', title: '2(III) Procured sugar', rows: [
+    ['procured_internal_transfer', 'a) Raw sugar: internal transfer from other group sugar mills', 'MT'],
+    ['procured_transfer_plant_code', 'Internal transfer: plant code', '', 'text'],
+    ['procured_transfer_plant_name', 'Internal transfer: plant name', '', 'text'],
+    ['procured_imported_raw', 'b) From imported raw sugar', 'MT']
+  ] },
+  { toggle: 'prod_diversion_enabled', title: '3(1) Diversion / sale of B-heavy, syrup, sugarcane juice, sugar', rows: [
+    ['div_syrup_ethanol', '(i) Syrup / sugarcane juice / sugar diverted for ethanol', 'MT'],
+    ['div_bheavy_ethanol', '(ii) B-heavy diverted for ethanol', 'MT'],
+    ['div_cheavy_ethanol', '(iii) C-heavy diverted for ethanol', 'MT'],
+    ['div_bheavy_sale', '(iv) Sale of B-heavy', 'MT'],
+    ['div_syrup_sale', '(v) Sale of syrup / sugarcane juice / sugar', 'MT'],
+    ['div_cheavy_sale', '(vi) Sale of C-heavy', 'MT']
+  ] },
+  { toggle: 'prod_ethanol_enabled', title: '3(2) Ethanol production', total: true, unit: 'KL', rows: [
+    ['ethanol_syrup', '(i) From in-house syrup / sugarcane juice / sugar', 'KL'],
+    ['ethanol_bheavy', '(ii) From in-house B-heavy', 'KL'],
+    ['ethanol_cheavy', '(iii) From in-house C-heavy', 'KL']
+  ] }
+];
+
+const DISPATCHES = [
+  ['611', '6.1.1 Domestic dispatch w.r.t. monthly release quantity'],
+  ['612', '6.1.2 Domestic dispatch w.r.t. additional allotment, if any'],
+  ['613', '6.1.3 Domestic dispatch w.r.t. extended quota'],
+  ['614', '6.1.4 Any other domestic dispatch']
+].map(([id, title]) => ({ toggle: `disp_${id}_enabled`, title, stacked: true, rows: [
+  [`disp_${id}_date`, 'Release order date', '', 'date'],
+  [`disp_${id}_qty_released`, 'Quantity released', 'MT'],
+  [`disp_${id}_qty_dispatched`, 'Dispatched in the month', 'MT'],
+  [`disp_${id}_remarks`, 'Remarks', '', 'text']
+] })).concat([
+  { toggle: 'disp_62_enabled', title: '6.2 BISS dispatch of unmarketable old sugar for further processing', stacked: true, rows: [
+    ['disp_62_date', 'Release order date', '', 'date'],
+    ['disp_62_qty', 'Used for reprocessing', 'MT']
+  ] }
+]);
+
+const TRANSFERS = [
+  ['63', '6.3 Internal transfer of raw sugar within a group'],
+  ['64', '6.4 Internal transfer of white sugar within a group'],
+  ['65', '6.5 Sale of raw sugar to other sugar mills for domestic purpose']
+];
+
+const EXPORTS = [
+  { toggle: 'exp_661_enabled', title: '6.6(a)(i) Export under OGL / export quota: white / refined sugar', stacked: true, rows: [
+    ['exp_661_order_no', 'Release order no.', '', 'text'], ['exp_661_date', 'Release order date', '', 'date'],
+    ['exp_661_qty_released', 'Quantity released', 'MT'], ['exp_661_qty_dispatched', 'Dispatched in the month', 'MT']
+  ] },
+  { toggle: 'exp_662_enabled', title: '6.6(a)(ii) Export under OGL: raw sugar (including SEZ refinery)', stacked: true, rows: [
+    ['exp_662_order_no', 'Release order no.', '', 'text'], ['exp_662_date', 'Release order date', '', 'date'],
+    ['exp_662_qty_released', 'Quantity released', 'MT'], ['exp_662_qty_dispatched', 'Dispatched in the month', 'MT']
+  ] },
+  { toggle: 'exp_663_enabled', title: '6.6(a)(iii) Raw sugar sold to refineries for export by invoice', stacked: true, rows: [
+    ['exp_663_order_no', 'Release order no.', '', 'text'], ['exp_663_date', 'Release order date', '', 'date'],
+    ['exp_663_qty_dispatched', 'Dispatched in the month', 'MT'], ['exp_663_mill_name', 'Mill / refinery sold to', '', 'text']
+  ] },
+  { toggle: 'exp_66b_enabled', title: '6.6(b) Export under AAS (white sugar)', stacked: true, rows: [
+    ['exp_66b_order_no', 'Export order no.', '', 'text'], ['exp_66b_date', 'Export order date', '', 'date'],
+    ['exp_66b_qty_released', 'Quantity released', 'MT'], ['exp_66b_qty_received', 'Received in the month', 'MT']
+  ] }
+];
+
+const DOMESTIC = 'disp_611_qty_dispatched,disp_612_qty_dispatched,disp_613_qty_dispatched,disp_614_qty_dispatched';
+const HSN = 'hsn_17011490,hsn_17019990,hsn_others';
+const PACKED = 'pack_jute_50,pack_jute_100,pack_pp_50,pack_other';
+
+const transferRows = id => {
+  const list = [];
+  for (let i = 1; i <= 25; i++) {
+    if (filled(`disp_${id}_${i}_plant_code`) || filled(`disp_${id}_${i}_qty`)) {
+      list.push([f[`disp_${id}_${i}_plant_code`], f[`disp_${id}_${i}_qty`]]);
+    }
+  }
+  return list.length ? list : [['', '']];
+};
+
+/* Everything typed is filed, switched on or not. A part that holds values is therefore
+   always shown switched on, whatever an older draft says. */
+const isOn = (toggle, names) => Boolean(f[toggle]) || names.some(filled);
 %>
-
-<!-- Navbar -->
-<nav class="app-navbar">
-  <div class="container-fluid px-4 d-flex align-items-center justify-content-between">
-    <a href="/" class="brand">
-      <div class="brand-icon"><i class="bi bi-building"></i></div>
-      <span>P2 Form</span>
-      <span class="pill pill-accent d-none d-sm-inline"><%= user.plantName %></span>
-    </a>
-    <div class="nav-actions">
-      <a href="/drafts" class="btn btn-ghost btn-sm" title="My Drafts"><i class="bi bi-archive"></i><span class="d-none d-md-inline ms-1">Drafts</span></a>
-      <a href="/past-requests" class="btn btn-ghost btn-sm" title="Past Requests"><i class="bi bi-clock-history"></i><span class="d-none d-md-inline ms-1">History</span></a>
-      <span class="nav-user d-none d-xl-flex"><i class="bi bi-person-circle"></i> <%= user.email %></span>
-      <button class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle theme"></button>
-      <a href="/logout" class="btn btn-ghost btn-sm" title="Log out"><i class="bi bi-box-arrow-right"></i></a>
+<%- include('partials/header', { pageTitle: (problems.length ? 'Problems found: ' : '') + 'P2 monthly return' }) %>
+<%- include('partials/navbar', { active: activeDraft ? '' : 'form' }) %>
+<%# One switchable part of a section. `body` is ready-made HTML. %>
+<% const part = (toggle, title, on, body) => { %>
+  <div class="part">
+    <div class="part-head">
+      <div class="form-check form-switch">
+        <input type="checkbox" role="switch" class="form-check-input" name="<%= toggle %>" id="<%= toggle %>" aria-controls="<%= toggle %>-body"<%- on ? ' checked' : '' %>>
+        <label class="form-check-label" for="<%= toggle %>"><%= title %></label>
+      </div>
+      <span class="part-state" data-state-for="<%= toggle %>"></span>
     </div>
+    <div class="part-body" id="<%= toggle %>-body"<%- on ? '' : ' hidden' %>><%- body %></div>
   </div>
-</nav>
+<% }; %>
+<% const sum = (names, label, unit) => `<p class="sum">${label} <output data-sum="${names}">0.00</output> ${unit}</p>`; %>
+<% const simplePart = p => part(p.toggle, p.title, isOn(p.toggle, p.rows.map(r => r[0])),
+     `<div class="${p.stacked ? 'fields' : 'ledger'}">${rows(p.rows)}</div>` +
+     (p.total ? sum(p.rows.map(r => r[0]).join(','), 'Sum of the figures above:', p.unit || 'MT') : '')); %>
+<% const heading = i => { %><h2><span class="sec-num"><%= i + 1 %></span> <%= SECTIONS[i][1] %></h2><% }; %>
 
-<div class="form-shell">
+<div class="shell">
+  <nav class="toc" aria-label="Sections of the return">
+    <ol>
+      <% SECTIONS.forEach(([id, title], i) => { %>
+        <li><a href="#<%= id %>"><span class="toc-num"><%= i + 1 %></span><span class="toc-title"><%= title %></span><span class="toc-count" data-count-for="<%= id %>"></span></a></li>
+      <% }); %>
+    </ol>
+  </nav>
 
-  <!-- ============ STICKY SIDE NAVIGATOR ============ -->
-  <aside class="form-nav" id="formNav">
-    <div class="form-nav-inner">
-      <div class="form-nav-progress">
-        <div class="progress-ring">
-          <svg viewBox="0 0 44 44">
-            <circle class="ring-bg" cx="22" cy="22" r="19"></circle>
-            <circle class="ring-fg" cx="22" cy="22" r="19" id="progressRing"></circle>
-          </svg>
-          <span id="progressPct">0%</span>
-        </div>
-        <div class="form-nav-progress-text">
-          <strong id="progressFilled">0</strong> of <span id="progressTotal">0</span> fields filled
-        </div>
-      </div>
+  <main id="main" class="form-main" tabindex="-1">
+    <h1>P2 monthly return</h1>
+    <p class="mill"><strong><%= user.plantName %></strong> (<%= user.plantCode %>), <%= user.undertakingName %>, <%= user.state %>. SWS ID <%= user.swsId %>, approval <%= user.approvalId %>.</p>
 
-      <ul class="form-nav-list">
-        <% SECTIONS.forEach(s => { %>
-          <li>
-            <a href="#<%= s.id %>" class="form-nav-item" data-target="<%= s.id %>">
-              <span class="form-nav-num"><%= s.num %></span>
-              <i class="bi <%= s.icon %>"></i>
-              <span class="form-nav-title"><%= s.title %></span>
-              <span class="form-nav-check"><i class="bi bi-check-circle-fill"></i></span>
-            </a>
-          </li>
-        <% }); %>
-      </ul>
-
-      <div class="form-nav-foot">
-        <span class="autosave-chip" id="autosaveChip"><i class="bi bi-cloud-check"></i> <span>Draft autosaved locally</span></span>
-      </div>
+    <div class="notice" id="draftBar"<%- activeDraft ? '' : ' hidden' %>>
+      <span>Editing draft <strong id="draftBarName"><%= activeDraft ? activeDraft.name : '' %></strong></span>
+      <button type="button" class="btn btn-quiet btn-sm" id="saveAsNew">Save as a new draft</button>
     </div>
-  </aside>
 
-  <!-- ============ MAIN FORM ============ -->
-  <main class="form-main">
+    <div class="notice" id="restoreBar" hidden>
+      <span id="restoreText"></span>
+      <span class="notice-actions">
+        <button type="button" class="btn btn-main btn-sm" id="restoreYes">Restore</button>
+        <button type="button" class="btn btn-quiet btn-sm" id="restoreNo">Discard</button>
+      </span>
+    </div>
 
-    <div class="page-head">
+    <div class="notice is-bad" id="formErrors" role="alert"<%- problems.length ? '' : ' hidden' %>>
       <div>
-        <h1 class="page-title">P2 Monthly Return</h1>
-        <p class="page-sub">Directorate of Sugar &middot; National Single Window System</p>
-      </div>
-      <button type="button" class="btn btn-ghost btn-sm" id="restoreLocalBtn" style="display:none;">
-        <i class="bi bi-arrow-counterclockwise me-1"></i> Restore unsaved work
-      </button>
-    </div>
-
-    <!-- Mill Info Bar -->
-    <div class="info-bar">
-      <div class="info-bar-label"><i class="bi bi-shield-check me-1"></i> Mill details (auto-filled from your account)</div>
-      <div class="info-bar-grid">
-        <div class="info-item"><strong>Undertaking</strong> <span><%= user.undertakingName %></span></div>
-        <div class="info-item"><strong>Plant</strong> <span><%= user.plantName %> (<%= user.plantCode %>)</span></div>
-        <div class="info-item"><strong>State</strong> <span><%= user.state %></span></div>
-        <div class="info-item"><strong>SWS ID</strong> <span><%= user.swsId %></span></div>
-        <div class="info-item"><strong>Capacity</strong> <span><%= user.capacity %> TCD/TPD</span></div>
-        <div class="info-item"><strong>Approval ID</strong> <span><%= user.approvalId %></span></div>
+        <strong id="formErrorsTitle"><%= problems.length === 1 ? 'Fix 1 problem before you continue' : `Fix ${problems.length} problems before you continue` %></strong>
+        <ul id="formErrorsList">
+          <% problems.forEach(p => { %><li<%- p.field ? ` data-for="${p.field}"` : '' %>><% if (p.field) { %><a href="#<%= p.field %>"><%= p.text %></a><% } else { %><%= p.text %><% } %></li><% }); %>
+        </ul>
       </div>
     </div>
 
-      <div class="alert-modern alert-danger-modern" id="formErrors" <%- (typeof errors !== 'undefined' && errors && errors.length) ? '' : 'style="display:none;"' %>>
-        <% if (typeof errors !== 'undefined' && errors && errors.length) { %>
-          <i class="bi bi-exclamation-triangle-fill me-2"></i>
-          <div>
-            <strong>Please fix <%= errors.length %> issue<%= errors.length > 1 ? 's' : '' %>:</strong>
-            <ul><% errors.forEach(msg => { %><li><%= msg %></li><% }); %></ul>
+    <p class="lead-note">Leave a field blank if there is nothing to report: it is filed as 0.00. <span class="for-keyboard"><kbd>Enter</kbd> moves to the next field, and you can paste a column copied from Excel.</span></p>
+
+    <form method="POST" action="/preview" id="p2Form" novalidate autocomplete="off" data-once
+          data-user="<%= user._id %>" data-draft-id="<%= activeDraft ? activeDraft._id : '' %>" data-draft-name="<%= activeDraft ? activeDraft.name : '' %>"<%- isNew ? ' data-new' : '' %>>
+
+      <section class="sec" id="sec-period">
+        <% heading(0) %>
+        <div class="fields fields-period">
+          <div class="fld">
+            <label for="sugarSeason">Sugar season <span class="req">(required)</span></label>
+            <div class="ctl"><select name="sugarSeason" id="sugarSeason" class="form-select" aria-required="true"<%- errorAttrs('sugarSeason') %>>
+              <option value="">Choose a season</option>
+              <% seasons.forEach(s => { %><option<%- season === s ? ' selected' : '' %>><%= s %></option>
+              <% }); %>
+            </select></div><%- errorText('sugarSeason') %>
           </div>
-        <% } %>
-      </div>
+          <div class="fld">
+            <label for="month">Month <span class="req">(required)</span></label>
+            <div class="ctl"><select name="month" id="month" class="form-select" aria-required="true"<%- errorAttrs('month', 'periodHint') %>>
+              <option value="">Choose a month</option>
+              <% MONTH_LIST.forEach(m => { %><option<%- month === m ? ' selected' : '' %>><%= m %></option>
+              <% }); %>
+            </select></div><%- errorText('month') %>
+          </div>
+          <p class="period" id="periodHint"></p>
+        </div>
+      </section>
 
-    <form method="POST" action="/preview" id="p2Form" novalidate>
+      <section class="sec" id="sec-cane">
+        <% heading(1) %>
+        <div class="ledger">
+          <div class="fld"><span class="fld-label">Capacity, from your account</span><span class="fixed"><%= user.capacity %> <span class="unit">TCD / TPD</span></span></div>
+          <%- row(['caneCrushedMonth', 'Cane crushed during the month', 'MT'], true) %>
+          <%- rows([
+            ['estimatedCrushRemaining', 'Estimated crushing in the remaining period of the season', 'MT'],
+            ['estimatedProductionSeason', 'Estimated total sugar production in the season', 'MT']
+          ]) %>
+        </div>
+      </section>
 
-      <!-- ================= 1. FILING PERIOD ================= -->
-      <section class="card form-section" id="sec-period">
-        <div class="card-header"><span class="sec-num">1</span><i class="bi bi-calendar-event"></i> Filing Period</div>
-        <div class="card-body">
-          <div class="row g-3">
-            <div class="col-sm-6">
-              <div class="fld">
-                <label class="fld-label" for="sugarSeasonSelect">Sugar Season <span class="req">*</span></label>
-                <select name="sugarSeason" id="sugarSeasonSelect" class="form-select fld-input" required onchange="updateCaneDuesSeasons()">
-                  <option value="">Select season…</option>
-                  <% ['2028-29','2027-28','2026-27','2025-26','2024-25','2023-24','2022-23','2021-22','2020-21','2019-20','2018-19'].forEach(s => { %>
-                    <option value="<%= s %>" <%= f.sugarSeason === s ? 'selected' : '' %>><%= s %></option>
-                  <% }); %>
-                </select>
-                <small class="fld-hint">Drives the five Cane Dues season rows below.</small>
-              </div>
-            </div>
-            <div class="col-sm-6">
-              <div class="fld">
-                <label class="fld-label" for="monthSelect">Month <span class="req">*</span></label>
-                <select name="month" id="monthSelect" class="form-select fld-input" required>
-                  <option value="">Select month…</option>
-                  <% ['October','November','December','January','February','March','April','May','June','July','August','September'].forEach(m => { %>
-                    <option value="<%= m %>" <%= f.month === m ? 'selected' : '' %>><%= m %></option>
-                  <% }); %>
-                </select>
-                <small class="fld-hint">Submitted to NSWS in upper case.</small>
-              </div>
-            </div>
+      <section class="sec" id="sec-production">
+        <% heading(2) %>
+        <p class="sec-note">White, refined and raw sugar from domestic sources, during the month. Switch on the parts you have figures for. Parts left off are filed as zero.</p>
+        <% PRODUCTION.forEach(simplePart); %>
+        <div class="part">
+          <h3 class="part-head">4. Recovery % age</h3>
+          <div class="part-body"><div class="ledger"><%- rows([
+            ['recovery_purity', '4(i) Purity of mixed juice, monthly average', '%'],
+            ['recovery_pol', '4(ii) Pol in mixed juice % cane, monthly average', '%']
+          ]) %></div></div>
+        </div>
+      </section>
+
+      <section class="sec" id="sec-dispatches">
+        <% heading(3) %>
+        <p class="sec-note">Parts left off are filed as zero.</p>
+        <% DISPATCHES.forEach(simplePart); %>
+
+        <% TRANSFERS.forEach(([id, title]) => {
+             const list = transferRows(id);
+             const body = `<div class="repeater" data-prefix="disp_${id}" data-max="25">
+               <div class="rep-head" aria-hidden="true"><span></span><span>Plant code of receiving mill</span><span>Quantity transferred (MT)</span><span></span></div>
+               <div class="rep-rows">${list.map(([code, qty], i) => `
+                 <div class="rep-row fld">
+                   <span class="rep-num">${i + 1}</span>
+                   <input type="text" class="form-control" maxlength="200" id="disp_${id}_${i + 1}_plant_code" name="disp_${id}_${i + 1}_plant_code" value="${esc(code)}" autocomplete="off" aria-label="Row ${i + 1}, plant code of receiving mill">
+                   <input type="text" class="form-control js-num" inputmode="decimal" id="disp_${id}_${i + 1}_qty" name="disp_${id}_${i + 1}_qty" value="${esc(qty)}" autocomplete="off" aria-label="Row ${i + 1}, quantity transferred in MT">
+                   <button type="button" class="icon-btn rep-remove" aria-label="Remove row ${i + 1}" title="Remove row"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+                 </div>`).join('')}
+               </div>
+               <button type="button" class="btn btn-quiet btn-sm rep-add">Add another mill</button>
+             </div>`;
+             part(`disp_${id}_enabled`, title, isOn(`disp_${id}_enabled`, []) || list[0].some(v => String(v || '').trim()), body);
+           }); %>
+
+        <div class="part">
+          <h3 class="part-head">HSN code and related details</h3>
+          <div class="part-body">
+            <div class="ledger"><%- rows([
+              ['hsn_17011490', 'Total quantity of sales, HSN code 17011490', 'MT'],
+              ['hsn_17019990', 'Total quantity of sales, HSN code 17019990', 'MT'],
+              ['hsn_others', 'Total quantity of sales, other HSN codes', 'MT']
+            ]) %></div>
+            <%- sum(HSN, 'Sum of HSN sales:', 'MT') %>
           </div>
         </div>
       </section>
 
-      <!-- ================= 2. CANE CRUSHED ================= -->
-      <section class="card form-section" id="sec-cane">
-        <div class="card-header"><span class="sec-num">2</span><i class="bi bi-speedometer2"></i> Cane Crushed</div>
-        <div class="card-body">
-          <div class="row g-3">
-            <div class="col-sm-6 col-lg-3">
-              <div class="fld">
-                <label class="fld-label">Capacity (TCD / TPD)</label>
-                <div class="fld-wrap locked">
-                  <input type="text" class="form-control fld-input" value="<%= user.capacity %>" disabled>
-                  <span class="fld-unit"><i class="bi bi-lock-fill"></i></span>
-                </div>
-                <small class="fld-hint">From your account — contact admin to change.</small>
-              </div>
-            </div>
-            <div class="col-sm-6 col-lg-3">
-              <div class="fld">
-                <label class="fld-label" for="caneCrushedMonth">Cane crushed during month <span class="req">*</span></label>
-                <div class="fld-wrap has-unit">
-                  <input type="text" id="caneCrushedMonth" name="caneCrushedMonth" value="<%= f.caneCrushedMonth || '' %>"
-                         class="form-control fld-input js-num" inputmode="decimal" required autocomplete="off" placeholder="0.00">
-                  <span class="fld-unit">MT</span>
-                </div>
-              </div>
-            </div>
-            <%- numField('estimatedCrushRemaining', 'Est. crush (remaining season)', { col: 'col-sm-6 col-lg-3', tip: 'Estimated sugarcane crushing during remaining period of current sugar season (in MT)' }) %>
-            <%- numField('estimatedProductionSeason', 'Est. total sugar production', { col: 'col-sm-6 col-lg-3', tip: 'Estimated total sugar production during current Sugar Season (in MT)' }) %>
-          </div>
-        </div>
+      <section class="sec" id="sec-export">
+        <% heading(4) %>
+        <p class="sec-note">Parts left off are filed as zero.</p>
+        <% EXPORTS.forEach(simplePart); %>
       </section>
 
-      <!-- ================= 3. PRODUCTION ================= -->
-      <section class="card form-section" id="sec-production">
-        <div class="card-header">
-          <span class="sec-num">3</span><i class="bi bi-gear-wide-connected"></i>
-          Production of White / Refined / Raw Sugar
-          <span class="sec-count" data-count-for="sec-production"></span>
-        </div>
-        <div class="card-body">
-          <p class="sec-help"><i class="bi bi-lightbulb"></i> Switch on the sub-sections you need to fill in. NSWS expects the complete P2 return every month, so sub-sections left off are still filed &mdash; as 0.00.</p>
-
-          <!-- 2(I) White / Refined -->
-          <div class="sub-section">
-            <div class="sub-head">
-              <div class="form-check form-switch">
-                <input type="checkbox" class="form-check-input toggle-section" name="prod_white_enabled" id="prodWhite" data-target="prodWhiteFields" <%= f.prod_white_enabled ? 'checked' : '' %>>
-                <label class="form-check-label" for="prodWhite">2(I) White / Refined Sugar</label>
-              </div>
-            </div>
-            <div class="collapse-fields" id="prodWhiteFields" <%= f.prod_white_enabled ? '' : 'hidden' %>>
-              <div class="row g-3">
-                <%- numField('white_from_cane', 'a) From Cane', { tip: 'a) From Cane - During the Month (MT)' }) %>
-                <%- numField('white_from_reprocessing', 'b) From reprocessing unmarketable old sugar', { tip: 'b) From Reprocessing unmarketable old Sugar - During the Month (MT)' }) %>
-                <%- numField('white_from_raw_procured', 'c) From raw procured from other domestic mills', { tip: 'c) From raw procured from other domestic sugar mills - During the Month (MT)' }) %>
-                <%- numField('white_from_transferred', 'c(1) From transferred white sugar (other domestic mills)', { tip: 'c(1) From transferred white sugar from other domestic sugar mills - During the Month (MT)' }) %>
-                <%- numField('white_from_own_raw', 'c(2) From raw sugar used from own stock', { tip: 'c(2) From Raw Sugar used from own Stock - During the Month (MT)' }) %>
-                <%- numField('white_from_own_raw_produced', 'c(3) White sugar produced from own raw stock', { tip: 'c(3) White sugar produced from own stock of raw sugar - During the Month (MT)' }) %>
-              </div>
-              <div class="calc-strip" data-sum="white_from_cane,white_from_reprocessing,white_from_raw_procured,white_from_transferred,white_from_own_raw,white_from_own_raw_produced">
-                <i class="bi bi-calculator"></i> Total white / refined sugar produced: <strong>0.00</strong> MT
-              </div>
-            </div>
-          </div>
-
-          <!-- 2(II) Raw Sugar -->
-          <div class="sub-section">
-            <div class="sub-head">
-              <div class="form-check form-switch">
-                <input type="checkbox" class="form-check-input toggle-section" name="prod_raw_enabled" id="prodRaw" data-target="prodRawFields" <%= f.prod_raw_enabled ? 'checked' : '' %>>
-                <label class="form-check-label" for="prodRaw">2(II) Raw Sugar</label>
-              </div>
-            </div>
-            <div class="collapse-fields" id="prodRawFields" <%= f.prod_raw_enabled ? '' : 'hidden' %>>
-              <div class="row g-3">
-                <%- numField('raw_from_cane', 'a) From Cane', { tip: 'a) From Cane - During the Month (MT)' }) %>
-                <%- numField('raw_from_reprocessing', 'b) From reprocessing unmarketable old sugar', { tip: 'b) From Reprocessing unmarketable old Sugar - During the Month (MT)' }) %>
-                <%- numField('raw_procured_domestic', 'c) Raw sugar procured from other domestic mills', { tip: 'c) Raw sugar procured from other domestic sugar mills' }) %>
-              </div>
-            </div>
-          </div>
-
-          <!-- 2(III) Procured Sugar -->
-          <div class="sub-section">
-            <div class="sub-head">
-              <div class="form-check form-switch">
-                <input type="checkbox" class="form-check-input toggle-section" name="prod_procured_enabled" id="prodProcured" data-target="prodProcuredFields" <%= f.prod_procured_enabled ? 'checked' : '' %>>
-                <label class="form-check-label" for="prodProcured">2(III) Procured Sugar</label>
-              </div>
-            </div>
-            <div class="collapse-fields" id="prodProcuredFields" <%= f.prod_procured_enabled ? '' : 'hidden' %>>
-              <div class="row g-3">
-                <%- numField('procured_internal_transfer', 'a) Raw sugar — internal transfer from group mills', { tip: 'a) Raw Sugar - Internal transfer from other group sugar mills - During the Month (MT)' }) %>
-                <%- textField('procured_transfer_plant_code', 'Internal transfer — Plant Code', { placeholder: 'e.g. 66801' }) %>
-                <%- textField('procured_transfer_plant_name', 'Internal transfer — Plant Name', { placeholder: 'Plant name' }) %>
-                <%- numField('procured_imported_raw', 'b) From imported raw sugar', { tip: 'b) From Imported Raw Sugar - During the Month (MT)' }) %>
-              </div>
-            </div>
-          </div>
-
-          <!-- 3(1) Diversion -->
-          <div class="sub-section">
-            <div class="sub-head">
-              <div class="form-check form-switch">
-                <input type="checkbox" class="form-check-input toggle-section" name="prod_diversion_enabled" id="prodDiv" data-target="prodDivFields" <%= f.prod_diversion_enabled ? 'checked' : '' %>>
-                <label class="form-check-label" for="prodDiv">3(1) Diversion / sale of B-heavy, syrup, juice &amp; sugar</label>
-              </div>
-            </div>
-            <div class="collapse-fields" id="prodDivFields" <%= f.prod_diversion_enabled ? '' : 'hidden' %>>
-              <div class="row g-3">
-                <%- numField('div_syrup_ethanol', '(i) Syrup / juice / sugar diverted for ethanol', { tip: '(i).a. Qty of Syrup/Sugarcane Juice/Sugar diverted for ethanol - During the Month (in MT)' }) %>
-                <%- numField('div_bheavy_ethanol', '(ii) B-Heavy diverted for ethanol', { tip: '(ii).a. Qty of B-Heavy diverted for ethanol - During the Month (MT)' }) %>
-                <%- numField('div_cheavy_ethanol', '(iii) C-Heavy diverted for ethanol', { tip: '(iii).a. Qty of C-Heavy diverted for ethanol - During the Month (MT)' }) %>
-                <%- numField('div_bheavy_sale', '(iv) Sale of B-Heavy', { tip: '(iv) Sale of B-Heavy - During the Month (MT)' }) %>
-                <%- numField('div_syrup_sale', '(v) Sale of syrup / juice / sugar', { tip: '(v) Sale of Syrup/Sugarcane Juice/Sugar - During the Month (MT)' }) %>
-                <%- numField('div_cheavy_sale', '(vi) Sale of C-Heavy', { tip: '(vi) Sale of C-Heavy - During the Month (MT)' }) %>
-              </div>
-            </div>
-          </div>
-
-          <!-- 3(2) Ethanol -->
-          <div class="sub-section">
-            <div class="sub-head">
-              <div class="form-check form-switch">
-                <input type="checkbox" class="form-check-input toggle-section" name="prod_ethanol_enabled" id="prodEthanol" data-target="prodEthanolFields" <%= f.prod_ethanol_enabled ? 'checked' : '' %>>
-                <label class="form-check-label" for="prodEthanol">3(2) Ethanol Production</label>
-              </div>
-            </div>
-            <div class="collapse-fields" id="prodEthanolFields" <%= f.prod_ethanol_enabled ? '' : 'hidden' %>>
-              <div class="row g-3">
-                <%- numField('ethanol_syrup', '(i) From in-house syrup / juice / sugar', { unit: 'KL', tip: '(i).b. Ethanol Production from In-house Syrup/Sugarcane Juice/Sugar - During the Month (in KL)' }) %>
-                <%- numField('ethanol_bheavy', '(ii) From in-house B-Heavy', { unit: 'KL', tip: '(ii).b. Ethanol Production from In-house B-Heavy - During the Month (in KL)' }) %>
-                <%- numField('ethanol_cheavy', '(iii) From in-house C-Heavy', { unit: 'KL', tip: '(iii).b. Ethanol Production from In-house C-Heavy - During the Month (in KL)' }) %>
-              </div>
-            </div>
-          </div>
-
-          <!-- 4. Recovery (always sent) -->
-          <div class="sub-section always-on">
-            <div class="sub-head">
-              <h6><i class="bi bi-pin-angle-fill"></i> 4. Recovery % age <span class="pill pill-accent">Always submitted</span></h6>
-            </div>
-            <div class="row g-3">
-              <%- numField('recovery_purity', '4(i) Purity of mixed juice (monthly average)', { unit: '%', col: 'col-sm-6', tip: '4 (i) Purity of Mixed Juice (Monthly Average) - During Month (in MT)' }) %>
-              <%- numField('recovery_pol', '4(ii) Pol in mixed juice % cane (monthly average)', { unit: '%', col: 'col-sm-6', tip: '4 (ii) Pol in Mixed Juice % Cane (Monthly Average) - During the Month (in MT)' }) %>
-            </div>
+      <section class="sec" id="sec-import">
+        <% heading(5) %>
+        <div class="ledger">
+          <div class="fld">
+            <label for="import_applicable">Is there any import applicable?</label>
+            <div class="ctl"><select name="import_applicable" id="import_applicable" class="form-select" aria-describedby="importHint">
+              <option<%- f.import_applicable === 'Yes' ? '' : ' selected' %>>No</option>
+              <option<%- f.import_applicable === 'Yes' ? ' selected' : '' %>>Yes</option>
+            </select></div>
+            <p class="fld-msg" id="importHint">With No, all three import quantities are filed as 0.00.</p>
           </div>
         </div>
+        <div class="ledger" id="importFields"<%- f.import_applicable === 'Yes' ? '' : ' hidden' %>><%- rows([
+          ['import_ogl_white', '6.7(a)(i) Import under OGL: white / refined sugar received', 'MT'],
+          ['import_ogl_raw', '6.7(a)(ii) Import under OGL: raw sugar received', 'MT'],
+          ['import_aas', '6.7(b) Import under AAS: quantity received', 'MT']
+        ]) %></div>
       </section>
 
-      <!-- ================= 4. DISPATCHES ================= -->
-      <section class="card form-section" id="sec-dispatches">
-        <div class="card-header">
-          <span class="sec-num">4</span><i class="bi bi-truck"></i> Dispatches
-          <span class="sec-count" data-count-for="sec-dispatches"></span>
-        </div>
-        <div class="card-body">
-          <p class="sec-help"><i class="bi bi-lightbulb"></i> Release-order dispatches (6.1.x) and the BISS entry each hold a single record. Sections 6.3&ndash;6.5 accept multiple mills. Sub-sections left switched off are still filed as 0.00.</p>
-
-          <%
-            const dispatchSections = [
-              { id: '611', label: '6.1.1 Domestic dispatch w.r.t. monthly release quantity' },
-              { id: '612', label: '6.1.2 Domestic dispatch w.r.t. additional allotment' },
-              { id: '613', label: '6.1.3 Domestic dispatch w.r.t. extended quota' },
-              { id: '614', label: '6.1.4 Any other domestic dispatch' }
-            ];
-          %>
-          <% dispatchSections.forEach(ds => { %>
-            <div class="sub-section">
-              <div class="sub-head">
-                <div class="form-check form-switch">
-                  <input type="checkbox" class="form-check-input toggle-section" name="disp_<%= ds.id %>_enabled" id="disp<%= ds.id %>" data-target="disp<%= ds.id %>Fields" <%= f['disp_' + ds.id + '_enabled'] ? 'checked' : '' %>>
-                  <label class="form-check-label" for="disp<%= ds.id %>"><%= ds.label %></label>
-                </div>
-              </div>
-              <div class="collapse-fields" id="disp<%= ds.id %>Fields" <%= f['disp_' + ds.id + '_enabled'] ? '' : 'hidden' %>>
-                <div class="row g-3">
-                  <%- dateField('disp_' + ds.id + '_date', 'Release order date', { col: 'col-sm-6 col-lg-3' }) %>
-                  <%- numField('disp_' + ds.id + '_qty_released', 'Qty released', { col: 'col-sm-6 col-lg-3' }) %>
-                  <%- numField('disp_' + ds.id + '_qty_dispatched', 'Qty dispatched during the month', { col: 'col-sm-6 col-lg-3' }) %>
-                  <%- textField('disp_' + ds.id + '_remarks', 'Remarks', { col: 'col-sm-6 col-lg-3', placeholder: 'Optional' }) %>
-                </div>
-              </div>
-            </div>
+      <section class="sec" id="sec-stock">
+        <% heading(6) %>
+        <table class="grid-table">
+          <thead><tr><th scope="col">In MT</th><th scope="col" id="st-open">Opening stock</th><th scope="col" id="st-close">Closing stock</th></tr></thead>
+          <% [
+               ['Factory premises', 'factory', { white: true, raw: true }],
+               ['Outside godown (duty paid)', 'godown', {}]
+             ].forEach(([place, key, derived]) => { %>
+            <tbody>
+              <tr><th scope="rowgroup" colspan="3" class="group" id="st-<%= key %>"><%= place %></th></tr>
+              <% [['white', 'White sugar'], ['biss', 'BISS / brown sugar, if any'], ['raw', 'Raw sugar']].forEach(([kind, label]) => {
+                   const name = `stock_${key}_${kind}`; const by = `st-${key} ${name}`; %>
+                <tr>
+                  <th scope="row" id="<%= name %>"><%= label %></th>
+                  <td class="fld"><%- input(name + '_open', 'num', ` aria-labelledby="${by} st-open"`) %></td>
+                  <% if (derived[kind]) { %><td class="derived">Worked out by NSWS</td>
+                  <% } else { %><td class="fld"><%- input(name + '_close', 'num', ` aria-labelledby="${by} st-close"`) %></td><% } %>
+                </tr>
+              <% }); %>
+            </tbody>
           <% }); %>
-
-          <!-- 6.2 BISS -->
-          <div class="sub-section">
-            <div class="sub-head">
-              <div class="form-check form-switch">
-                <input type="checkbox" class="form-check-input toggle-section" name="disp_62_enabled" id="disp62" data-target="disp62Fields" <%= f.disp_62_enabled ? 'checked' : '' %>>
-                <label class="form-check-label" for="disp62">6.2 BISS dispatch of unmarketable old sugar for reprocessing</label>
-              </div>
-            </div>
-            <div class="collapse-fields" id="disp62Fields" <%= f.disp_62_enabled ? '' : 'hidden' %>>
-              <div class="row g-3">
-                <%- dateField('disp_62_date', 'Release order date', { col: 'col-sm-6' }) %>
-                <%- numField('disp_62_qty', 'Qty used for reprocessing', { col: 'col-sm-6' }) %>
-              </div>
-            </div>
-          </div>
-
-          <!-- 6.3 / 6.4 / 6.5 repeatable -->
-          <%
-            const serialSections = [
-              { id: '63', label: '6.3 Internal transfer of raw sugar within a group' },
-              { id: '64', label: '6.4 Internal transfer of white sugar within a group' },
-              { id: '65', label: '6.5 Sale of raw sugar to other mills (domestic)' }
-            ];
-          %>
-          <% serialSections.forEach(ss => {
-               const existing = [];
-               for (let i = 1; i <= 25; i++) {
-                 const pc = f['disp_' + ss.id + '_' + i + '_plant_code'];
-                 const q  = f['disp_' + ss.id + '_' + i + '_qty'];
-                 if ((pc && String(pc).trim() !== '') || (q && String(q).trim() !== '')) existing.push({ i, pc: pc || '', q: q || '' });
-               }
-               const rows = existing.length ? existing : [{ i: 1, pc: '', q: '' }];
-          %>
-            <div class="sub-section">
-              <div class="sub-head">
-                <div class="form-check form-switch">
-                  <input type="checkbox" class="form-check-input toggle-section" name="disp_<%= ss.id %>_enabled" id="disp<%= ss.id %>" data-target="disp<%= ss.id %>Fields" <%= f['disp_' + ss.id + '_enabled'] ? 'checked' : '' %>>
-                  <label class="form-check-label" for="disp<%= ss.id %>"><%= ss.label %></label>
-                </div>
-              </div>
-              <div class="collapse-fields" id="disp<%= ss.id %>Fields" <%= f['disp_' + ss.id + '_enabled'] ? '' : 'hidden' %>>
-                <div class="repeater" data-prefix="disp_<%= ss.id %>" data-max="25">
-                  <div class="repeater-head">
-                    <span class="rp-col-sr">#</span>
-                    <span class="rp-col-a">Plant code of receiving mill</span>
-                    <span class="rp-col-b">Qty transferred (MT)</span>
-                    <span class="rp-col-x"></span>
-                  </div>
-                  <div class="repeater-rows">
-                    <% rows.forEach((r, idx) => { %>
-                      <div class="repeater-row">
-                        <span class="rp-col-sr serial-badge"><%= idx + 1 %></span>
-                        <span class="rp-col-a"><input type="text" name="disp_<%= ss.id %>_<%= idx + 1 %>_plant_code" class="form-control fld-input" placeholder="Plant code" value="<%= r.pc %>" autocomplete="off"></span>
-                        <span class="rp-col-b"><input type="text" name="disp_<%= ss.id %>_<%= idx + 1 %>_qty" class="form-control fld-input js-num" inputmode="decimal" placeholder="0.00" value="<%= r.q %>" autocomplete="off"></span>
-                        <span class="rp-col-x"><button type="button" class="rp-remove" title="Remove row"><i class="bi bi-x-lg"></i></button></span>
-                      </div>
-                    <% }); %>
-                  </div>
-                  <button type="button" class="btn btn-outline-accent btn-sm rp-add"><i class="bi bi-plus-lg me-1"></i>Add mill</button>
-                </div>
-              </div>
-            </div>
-          <% }); %>
-
-          <!-- HSN -->
-          <div class="sub-section always-on">
-            <div class="sub-head">
-              <h6><i class="bi bi-pin-angle-fill"></i> HSN code and related details <span class="pill pill-accent">Always submitted</span></h6>
-            </div>
-            <div class="row g-3">
-              <%- numField('hsn_17011490', 'HSN 17011490 — total sales', { tip: 'Total Quantity of Sales (in MT) for HSN Code - 17011490' }) %>
-              <%- numField('hsn_17019990', 'HSN 17019990 — total sales', { tip: 'Total Quantity of Sales (in MT) for HSN Code - 17019990' }) %>
-              <%- numField('hsn_others', 'Other HSN codes — total sales', { tip: 'Total Quantity of Sales (in MT) for HSN Code - Others' }) %>
-            </div>
-            <div class="calc-strip" data-sum="hsn_17011490,hsn_17019990,hsn_others">
-              <i class="bi bi-calculator"></i> Total sales across HSN codes: <strong>0.00</strong> MT
-            </div>
-          </div>
-        </div>
+        </table>
       </section>
 
-      <!-- ================= 5. EXPORT ================= -->
-      <section class="card form-section" id="sec-export">
-        <div class="card-header">
-          <span class="sec-num">5</span><i class="bi bi-box-arrow-up-right"></i> Export
-          <span class="sec-count" data-count-for="sec-export"></span>
-        </div>
-        <div class="card-body">
-          <p class="sec-help"><i class="bi bi-lightbulb"></i> Switch on only what applies. All four export sub-sections are filed every month &mdash; the ones left off go as 0.00.</p>
-
-          <!-- 6.6(a)(i) -->
-          <div class="sub-section">
-            <div class="sub-head">
-              <div class="form-check form-switch">
-                <input type="checkbox" class="form-check-input toggle-section" name="exp_661_enabled" id="exp661" data-target="exp661Fields" <%= f.exp_661_enabled ? 'checked' : '' %>>
-                <label class="form-check-label" for="exp661">6.6(a)(i) Export under OGL / export quota — white &amp; refined sugar</label>
-              </div>
-            </div>
-            <div class="collapse-fields" id="exp661Fields" <%= f.exp_661_enabled ? '' : 'hidden' %>>
-              <div class="row g-3">
-                <%- textField('exp_661_order_no', 'Release order no.', { col: 'col-sm-6 col-lg-3' }) %>
-                <%- dateField('exp_661_date', 'Release order date', { col: 'col-sm-6 col-lg-3' }) %>
-                <%- numField('exp_661_qty_released', 'Qty released', { col: 'col-sm-6 col-lg-3' }) %>
-                <%- numField('exp_661_qty_dispatched', 'Qty dispatched during the month', { col: 'col-sm-6 col-lg-3' }) %>
-              </div>
-            </div>
-          </div>
-
-          <!-- 6.6(a)(ii) -->
-          <div class="sub-section">
-            <div class="sub-head">
-              <div class="form-check form-switch">
-                <input type="checkbox" class="form-check-input toggle-section" name="exp_662_enabled" id="exp662" data-target="exp662Fields" <%= f.exp_662_enabled ? 'checked' : '' %>>
-                <label class="form-check-label" for="exp662">6.6(a)(ii) Export under OGL — raw sugar (incl. SEZ refinery)</label>
-              </div>
-            </div>
-            <div class="collapse-fields" id="exp662Fields" <%= f.exp_662_enabled ? '' : 'hidden' %>>
-              <div class="row g-3">
-                <%- textField('exp_662_order_no', 'Release order no.', { col: 'col-sm-6 col-lg-3' }) %>
-                <%- dateField('exp_662_date', 'Release order date', { col: 'col-sm-6 col-lg-3' }) %>
-                <%- numField('exp_662_qty_released', 'Qty released', { col: 'col-sm-6 col-lg-3' }) %>
-                <%- numField('exp_662_qty_dispatched', 'Qty dispatched during the month', { col: 'col-sm-6 col-lg-3' }) %>
-              </div>
-            </div>
-          </div>
-
-          <!-- 6.6(a)(iii) -->
-          <div class="sub-section">
-            <div class="sub-head">
-              <div class="form-check form-switch">
-                <input type="checkbox" class="form-check-input toggle-section" name="exp_663_enabled" id="exp663" data-target="exp663Fields" <%= f.exp_663_enabled ? 'checked' : '' %>>
-                <label class="form-check-label" for="exp663">6.6(a)(iii) Export under OGL — raw sugar sold to refineries by invoice</label>
-              </div>
-            </div>
-            <div class="collapse-fields" id="exp663Fields" <%= f.exp_663_enabled ? '' : 'hidden' %>>
-              <div class="row g-3">
-                <%- textField('exp_663_order_no', 'Release order no.', { col: 'col-sm-6 col-lg-3' }) %>
-                <%- dateField('exp_663_date', 'Release order date', { col: 'col-sm-6 col-lg-3' }) %>
-                <%- numField('exp_663_qty_dispatched', 'Qty dispatched during the month', { col: 'col-sm-6 col-lg-3' }) %>
-                <%- textField('exp_663_mill_name', 'Name of mill / refinery sold to', { col: 'col-sm-6 col-lg-3' }) %>
-              </div>
-            </div>
-          </div>
-
-          <!-- 6.6(b) -->
-          <div class="sub-section">
-            <div class="sub-head">
-              <div class="form-check form-switch">
-                <input type="checkbox" class="form-check-input toggle-section" name="exp_66b_enabled" id="exp66b" data-target="exp66bFields" <%= f.exp_66b_enabled ? 'checked' : '' %>>
-                <label class="form-check-label" for="exp66b">6.6(b) Export under AAS (white sugar)</label>
-              </div>
-            </div>
-            <div class="collapse-fields" id="exp66bFields" <%= f.exp_66b_enabled ? '' : 'hidden' %>>
-              <div class="row g-3">
-                <%- textField('exp_66b_order_no', 'Export order no.', { col: 'col-sm-6 col-lg-3' }) %>
-                <%- dateField('exp_66b_date', 'Export order date', { col: 'col-sm-6 col-lg-3' }) %>
-                <%- numField('exp_66b_qty_released', 'Qty released', { col: 'col-sm-6 col-lg-3' }) %>
-                <%- numField('exp_66b_qty_received', 'Qty received during the month', { col: 'col-sm-6 col-lg-3' }) %>
-              </div>
-            </div>
-          </div>
-        </div>
+      <section class="sec" id="sec-packing">
+        <% heading(7) %>
+        <div class="ledger"><%- rows([
+          ['pack_jute_50', '50 kg jute bag', 'MT'],
+          ['pack_jute_100', '100 kg jute bag', 'MT'],
+          ['pack_pp_50', '50 kg PP / HDPE bag', 'MT'],
+          ['pack_other', 'Other retail bags (up to 25 kg and over 100 kg) / loose sugar', 'MT']
+        ]) %></div>
+        <%- sum(PACKED, 'Total packed:', 'MT') %>
       </section>
 
-      <!-- ================= 6. IMPORT ================= -->
-      <section class="card form-section" id="sec-import">
-        <div class="card-header"><span class="sec-num">6</span><i class="bi bi-box-arrow-in-down-right"></i> Import</div>
-        <div class="card-body">
-          <div class="row g-3">
-            <div class="col-sm-6 col-lg-4">
-              <div class="fld">
-                <label class="fld-label" for="importApplicable">Is there any import applicable?</label>
-                <select name="import_applicable" id="importApplicable" class="form-select fld-input" onchange="toggleImportFields()">
-                  <option value="No" <%= f.import_applicable !== 'Yes' ? 'selected' : '' %>>No</option>
-                  <option value="Yes" <%= f.import_applicable === 'Yes' ? 'selected' : '' %>>Yes</option>
-                </select>
-                <small class="fld-hint">Choosing “No” submits all three import quantities as 0.00.</small>
-              </div>
-            </div>
-          </div>
-          <div id="importFields" class="mt-3" <%= f.import_applicable === 'Yes' ? '' : 'hidden' %>>
-            <div class="row g-3">
-              <%- numField('import_ogl_white', '6.7(a)(i) Import under OGL — white / refined sugar', { tip: '6.7 (a) Import under OGL - (i) White/refined Sugar - Qty Received - During the Month (MT)' }) %>
-              <%- numField('import_ogl_raw', '6.7(a)(ii) Import under OGL — raw sugar', { tip: '6.7 (a) Import under OGL - (ii) Raw Sugar - Qty Received - During the Month (MT)' }) %>
-              <%- numField('import_aas', '6.7(b) Import under AAS', { tip: '6.7 (b) Import under AAS - Qty Received - During the Month (MT)' }) %>
-            </div>
-          </div>
-        </div>
+      <section class="sec" id="sec-dues">
+        <% heading(8) %>
+        <h3>Current season <span data-season="0"></span></h3>
+        <div class="ledger"><%- rows([
+          ['cane_current_payable', 'Cane price payable during the month', '&#8377; Cr'],
+          ['cane_current_paid', 'Cane price paid during the month', '&#8377; Cr'],
+          ['cane_current_farmers', 'Farmers from whom cane was procured', '&nbsp;', 'int']
+        ]) %></div>
+        <h3>Previous seasons</h3>
+        <%
+          const DUES = [
+            ['crushed', 'Cane crushed', 'MT'], ['production', 'Sugar production', 'MT'], ['recovery', 'Sugar recovery', '%'],
+            ['payable', 'Price payable, whole season', '&#8377; Cr'], ['paid', 'Price paid in the month', '&#8377; Cr'], ['farmers', 'Farmers', '']
+          ];
+        %>
+        <table class="grid-table dues">
+          <thead><tr><th scope="col">Season</th><% DUES.forEach(([key, label, unit]) => { %><th scope="col" id="due-<%= key %>"><%= label %> <span class="unit"><%- unit %></span></th><% }); %></tr></thead>
+          <tbody>
+            <% for (let i = 1; i <= 4; i++) { %>
+              <tr>
+                <th scope="row" id="season-<%= i %>" data-season="<%= i %>">Previous <%= i %></th>
+                <% DUES.forEach(([key, label, unit]) => { %><td class="fld" data-label="<%= label %>" data-unit="<%- unit %>"><%- input(`cane_prev${i}_${key}`, key === 'farmers' ? 'int' : 'num', ` aria-labelledby="season-${i} due-${key}"`) %></td>
+                <% }); %>
+              </tr>
+            <% } %>
+          </tbody>
+        </table>
+        <p class="sec-note">Farmers: NSWS asks for the number during the month for the two most recent of these seasons, and for the whole season for the two older ones.</p>
       </section>
 
-      <!-- ================= 7. STOCK ================= -->
-      <section class="card form-section" id="sec-stock">
-        <div class="card-header"><span class="sec-num">7</span><i class="bi bi-boxes"></i> Stock of Sugar (MT)</div>
-        <div class="card-body">
-          <div class="stock-grid">
-            <div class="stock-head">
-              <span></span><span>Opening stock</span><span>Closing stock</span>
-            </div>
-
-            <div class="stock-group-label"><i class="bi bi-building"></i> Factory premises</div>
-
-            <div class="stock-row">
-              <span class="stock-label">White sugar</span>
-              <span><input type="text" name="stock_factory_white_open" class="form-control fld-input js-num" inputmode="decimal" placeholder="0.00" value="<%= f.stock_factory_white_open || '' %>"></span>
-              <span class="stock-derived" title="NSWS derives this figure and rejects the filing if it is sent">Derived by NSWS</span>
-            </div>
-            <div class="stock-row">
-              <span class="stock-label">BISS / brown sugar</span>
-              <span><input type="text" name="stock_factory_biss_open" class="form-control fld-input js-num" inputmode="decimal" placeholder="0.00" value="<%= f.stock_factory_biss_open || '' %>"></span>
-              <span><input type="text" name="stock_factory_biss_close" class="form-control fld-input js-num" inputmode="decimal" placeholder="0.00" value="<%= f.stock_factory_biss_close || '' %>"></span>
-            </div>
-            <div class="stock-row">
-              <span class="stock-label">Raw sugar</span>
-              <span><input type="text" name="stock_factory_raw_open" class="form-control fld-input js-num" inputmode="decimal" placeholder="0.00" value="<%= f.stock_factory_raw_open || '' %>"></span>
-              <span class="stock-derived" title="NSWS derives this figure and rejects the filing if it is sent">Derived by NSWS</span>
-            </div>
-
-            <div class="stock-group-label"><i class="bi bi-shop"></i> Outside godown (duty paid)</div>
-
-            <div class="stock-row">
-              <span class="stock-label">White sugar</span>
-              <span><input type="text" name="stock_godown_white_open" class="form-control fld-input js-num" inputmode="decimal" placeholder="0.00" value="<%= f.stock_godown_white_open || '' %>"></span>
-              <span><input type="text" name="stock_godown_white_close" class="form-control fld-input js-num" inputmode="decimal" placeholder="0.00" value="<%= f.stock_godown_white_close || '' %>"></span>
-            </div>
-            <div class="stock-row">
-              <span class="stock-label">BISS / brown sugar</span>
-              <span><input type="text" name="stock_godown_biss_open" class="form-control fld-input js-num" inputmode="decimal" placeholder="0.00" value="<%= f.stock_godown_biss_open || '' %>"></span>
-              <span><input type="text" name="stock_godown_biss_close" class="form-control fld-input js-num" inputmode="decimal" placeholder="0.00" value="<%= f.stock_godown_biss_close || '' %>"></span>
-            </div>
-            <div class="stock-row">
-              <span class="stock-label">Raw sugar</span>
-              <span><input type="text" name="stock_godown_raw_open" class="form-control fld-input js-num" inputmode="decimal" placeholder="0.00" value="<%= f.stock_godown_raw_open || '' %>"></span>
-              <span><input type="text" name="stock_godown_raw_close" class="form-control fld-input js-num" inputmode="decimal" placeholder="0.00" value="<%= f.stock_godown_raw_close || '' %>"></span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ================= 8. PACKING ================= -->
-      <section class="card form-section" id="sec-packing">
-        <div class="card-header"><span class="sec-num">8</span><i class="bi bi-bag-check"></i> Packing Details of Sugar (MT)</div>
-        <div class="card-body">
-          <div class="row g-3">
-            <%- numField('pack_jute_50', '50 kg jute bag', { col: 'col-sm-6 col-lg-3' }) %>
-            <%- numField('pack_jute_100', '100 kg jute bag', { col: 'col-sm-6 col-lg-3' }) %>
-            <%- numField('pack_pp_50', '50 kg PP / HDPE bag', { col: 'col-sm-6 col-lg-3' }) %>
-            <%- numField('pack_other', 'Other retail bags (≤ 25 kg, &gt; 100 kg) / loose', { col: 'col-sm-6 col-lg-3', tip: 'Other Retail Bags (<= 25 Kg and > 100 Kg)/ Loose Sugar - Qty in MT' }) %>
-          </div>
-          <div class="calc-strip" data-sum="pack_jute_50,pack_jute_100,pack_pp_50,pack_other">
-            <i class="bi bi-calculator"></i> Total packed quantity: <strong>0.00</strong> MT
-          </div>
-        </div>
-      </section>
-
-      <!-- ================= 9. CANE DUES ================= -->
-      <section class="card form-section" id="sec-dues">
-        <div class="card-header"><span class="sec-num">9</span><i class="bi bi-cash-stack"></i> Cane Dues Data</div>
-        <div class="card-body">
-          <p class="sec-help"><i class="bi bi-lightbulb"></i> Season labels follow the sugar season chosen in section 1 — the current season plus the four preceding seasons.</p>
-
-          <div class="sub-section season-current">
-            <div class="sub-head">
-              <h6><i class="bi bi-star-fill"></i> Current season <span class="pill pill-accent" id="caneSeason0"><%= f.sugarSeason || '—' %></span></h6>
-            </div>
-            <div class="row g-3">
-              <%- numField('cane_current_payable', 'Cane price payable during the month', { unit: '₹ Cr' }) %>
-              <%- numField('cane_current_paid', 'Cane price paid during the month', { unit: '₹ Cr' }) %>
-              <%- intField('cane_current_farmers', 'No. of farmers cane procured from') %>
-            </div>
-          </div>
-
-          <% for (let i = 1; i <= 4; i++) { %>
-            <div class="sub-section">
-              <div class="sub-head">
-                <h6><i class="bi bi-clock-history"></i> Previous season <span class="pill pill-muted" id="caneSeason<%= i %>">—</span></h6>
-              </div>
-              <div class="row g-3">
-                <%- numField('cane_prev' + i + '_crushed', 'Cane crushed') %>
-                <%- numField('cane_prev' + i + '_production', 'Sugar production') %>
-                <%- numField('cane_prev' + i + '_recovery', 'Sugar recovery', { unit: '%' }) %>
-                <%- numField('cane_prev' + i + '_payable', 'Cane price payable during the season', { unit: '₹ Cr' }) %>
-                <%- numField('cane_prev' + i + '_paid', 'Cane price paid during the month (arrears)', { unit: '₹ Cr' }) %>
-                <%- intField('cane_prev' + i + '_farmers', 'No. of farmers cane procured from') %>
-              </div>
-            </div>
-          <% } %>
-        </div>
-      </section>
-
-      <!-- ================= 10. DECLARATION ================= -->
-      <section class="card form-section" id="sec-declaration">
-        <div class="card-header"><span class="sec-num">10</span><i class="bi bi-shield-check"></i> Declaration & Undertaking</div>
-        <div class="card-body">
-          <div class="p-3 rounded mb-2" style="background: var(--bg-hover, #f8fafc); border: 1px solid var(--border-color, #e2e8f0);">
-            <div class="d-flex align-items-start gap-3">
-              <div class="form-check pt-1">
-                <input class="form-check-input" type="checkbox" id="declaration_certified" name="declaration_certified" <%= f.declaration_certified ? 'checked' : '' %> required style="width: 1.25rem; height: 1.25rem; cursor: pointer;">
-              </div>
-              <div>
-                <label class="form-check-label fw-bold mb-1 d-block" for="declaration_certified" style="cursor: pointer;">
-                  DFPD Portal Undertaking (Mandatory w.e.f. 15.09.2026) <span class="req">*</span>
-                </label>
-                <p class="mb-0 text-secondary" style="font-size: 0.925rem; line-height: 1.55;">
-                  &ldquo;I certify that with effect from 15.09.2026, no sugar has been sold by the sugar mill to any dealer who is not registered on the Sugar Management Portal (<a href="https://foodstock.dfpd.gov.in/" target="_blank" rel="noopener noreferrer" class="text-decoration-underline">https://foodstock.dfpd.gov.in/</a>) of the Department of Food and Public Distribution (DFPD), Government of India.&rdquo;
-                </p>
-              </div>
-            </div>
-          </div>
-          <small class="fld-hint text-muted">
-            <i class="bi bi-exclamation-circle text-warning me-1"></i> As per DFPD directive, submitting this certification is mandatory for October 2026 onwards P2 return filing.
-          </small>
+      <section class="sec" id="sec-declaration">
+        <% heading(9) %>
+        <div class="fld declare">
+          <input type="checkbox" class="form-check-input" id="declaration_certified" name="declaration_certified" aria-required="true"<%- errorAttrs('declaration_certified', 'declareHint') %><%- f.declaration_certified ? ' checked' : '' %>>
+          <label for="declaration_certified">I certify that with effect from 15.09.2026, no sugar has been sold by the sugar mill to any dealer who is not registered on the Sugar Management Portal (https://foodstock.dfpd.gov.in/) of the Department of Food and Public Distribution (DFPD), Government of India.</label>
+          <p class="fld-msg" id="declareHint">Required. This text is filed word for word with your return.</p><%- errorText('declaration_certified') %>
         </div>
       </section>
     </form>
+    <p class="after-form"><button type="button" class="btn btn-quiet btn-sm" id="clearForm">Clear all entries</button></p>
   </main>
+
+  <aside class="side" aria-label="Totals and points to check">
+    <h2>Totals</h2>
+    <dl class="totals">
+      <% [
+           ['Cane crushed', 'caneCrushedMonth', 'MT'],
+           ['Dispatch 6.1', DOMESTIC, 'MT'],
+           ['HSN sales', HSN, 'MT'],
+           ['Packed', PACKED, 'MT'],
+           ['Price payable', 'cane_current_payable', '&#8377; Cr'],
+           ['Price paid', 'cane_current_paid', '&#8377; Cr']
+         ].forEach(([label, names, unit]) => { %>
+        <div><dt><%= label %></dt><dd><output data-sum="<%= names %>">0.00</output> <span class="unit"><%- unit %></span></dd></div>
+      <% }); %>
+    </dl>
+    <h2>Points to check</h2>
+    <ul id="checks" class="checks"></ul>
+    <p id="checksNone" class="muted">Nothing unusual found so far.</p>
+  </aside>
 </div>
 
-<!-- Sticky action bar -->
-<div class="sticky-actions">
-  <div class="sticky-actions-inner">
-    <div class="sticky-status" id="stickyStatus">
-      <i class="bi bi-info-circle"></i> <span>Fill in the sections that apply, then preview the NSWS payload.</span>
-    </div>
-    <div class="sticky-buttons">
-      <button type="button" class="btn btn-ghost" id="clearLocalBtn"><i class="bi bi-eraser me-1"></i>Reset</button>
-      <button type="submit" form="p2Form" class="btn btn-accent btn-lg"><i class="bi bi-eye me-2"></i>Preview JSON</button>
-    </div>
-  </div>
+<div class="actions" role="region" aria-label="Save and review">
+  <span class="actions-status"><a id="problemsLink" href="#formErrors" hidden></a> <span id="saveStatus">Entries are kept in this browser while you type.</span></span>
+  <button type="button" class="btn btn-quiet" id="saveDraft" title="Ctrl + S">Save draft</button>
+  <button type="submit" form="p2Form" class="btn btn-main" id="reviewBtn" data-busy="Opening review&hellip;">Review return</button>
 </div>
 
-<div class="toast-container" id="toastContainer"></div>
-<div class="fld-tooltip" id="fldTooltip" role="tooltip"></div>
-
-<%- include('partials/footer') %>
+<%- include('partials/draft-dialog') %>
+<%- include('partials/footer', { scripts: ['form'] }) %>

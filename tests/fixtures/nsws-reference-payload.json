@@ -1,7 +1,7 @@
 [
   {
     "approvalId": "M009_D001_A076",
-    "swsId": "SW4110180373",
+    "swsId": "SW0000000001",
     "projectNumber": "P_1",
     "forms": [
       {
@@ -17,10 +17,10 @@
           {
             "sectionName": "Sugar Mill Details",
             "fieldResponses": [
-              { "fieldName": "Name of the Undertaking/Group", "inputValue": "REVA KRIPA SUGARS PRIVATE LIMITED" },
-              { "fieldName": "Plant Name", "inputValue": "REVAKRIPA" },
-              { "fieldName": "Plant Code", "inputValue": "66801" },
-              { "fieldName": "State", "inputValue": "MADHYA PRADESH" }
+              { "fieldName": "Name of the Undertaking/Group", "inputValue": "EXAMPLE SUGARS PRIVATE LIMITED" },
+              { "fieldName": "Plant Name", "inputValue": "EXAMPLE" },
+              { "fieldName": "Plant Code", "inputValue": "99998" },
+              { "fieldName": "State", "inputValue": "UTTAR PRADESH" }
             ]
           },
           {

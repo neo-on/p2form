@@ -1,0 +1,6 @@
+<% /* "April" of season 2026-27 is April 2027: the sugar season runs October to September. */
+const months = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+const index = months.indexOf(String(month || '').trim().toLowerCase());
+const start = parseInt(season, 10);
+const name = index < 0 ? '' : months[index][0].toUpperCase() + months[index].slice(1);
+%><%= name && start ? `${name} ${index < 9 ? start + 1 : start}` : (name || 'No month chosen') %>

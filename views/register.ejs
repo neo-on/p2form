@@ -1,91 +1,58 @@
-<%- include('partials/header') %>
-<div class="auth-container">
-  <div class="auth-bg">
-    <div class="auth-bg-orb"></div>
-    <div class="auth-bg-orb"></div>
-    <div class="auth-bg-orb"></div>
+<%
+const given = (typeof values !== 'undefined' && values) ? values : {};
+const STATES = ['ANDHRA PRADESH', 'ASSAM', 'BIHAR', 'CHHATTISGARH', 'GOA', 'GUJARAT', 'HARYANA', 'HIMACHAL PRADESH',
+  'JHARKHAND', 'KARNATAKA', 'KERALA', 'MADHYA PRADESH', 'MAHARASHTRA', 'MANIPUR', 'MEGHALAYA', 'MIZORAM', 'NAGALAND',
+  'ODISHA', 'PUNJAB', 'RAJASTHAN', 'SIKKIM', 'TAMIL NADU', 'TELANGANA', 'TRIPURA', 'UTTAR PRADESH', 'UTTARAKHAND', 'WEST BENGAL'];
+%>
+<%- include('partials/header', { pageTitle: 'Register a mill' }) %>
+<%- include('partials/navbar') %>
+<% const text = (name, label, hint, attrs) => { %>
+  <div class="fld">
+    <label for="<%= name %>"><%= label %></label>
+    <div class="ctl"><input type="text" id="<%= name %>" name="<%= name %>" class="form-control" required autocomplete="off" value="<%= given[name] === undefined ? (name === 'approvalId' ? 'M009_D001_A076' : '') : given[name] %>"<%- hint ? ` aria-describedby="${name}-hint"` : '' %><%- attrs || '' %>></div>
+    <% if (hint) { %><p class="fld-msg" id="<%= name %>-hint"><%= hint %></p><% } %>
   </div>
-  <div class="auth-card auth-card-wide">
-    <div class="auth-theme-toggle">
-      <button class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle theme"></button>
-    </div>
-    <div class="auth-header">
-      <div class="auth-logo"><i class="bi bi-building-add"></i></div>
-      <h2>Register Your Mill</h2>
-      <p>Create your P2 Form account</p>
-    </div>
-    <% if (error) { %>
-      <div class="alert-modern alert-danger-modern mb-3"><i class="bi bi-exclamation-circle"></i> <%= error %></div>
-    <% } %>
-    <form method="POST" action="/register">
-      <div class="row">
-        <div class="col-md-6">
-          <div class="section-title"><i class="bi bi-person-lock me-1"></i> Login Credentials</div>
-          <div class="mb-3">
-            <label class="form-label">Email <span style="color:var(--danger)">*</span></label>
-            <input type="email" name="email" class="form-control" required placeholder="you@sugarmill.com">
-          </div>
-          <div class="mb-3">
-            <label class="form-label">Password <span style="color:var(--danger)">*</span></label>
-            <input type="password" name="password" class="form-control" required minlength="6" placeholder="Min 6 characters">
-          </div>
-
-          <div class="section-title"><i class="bi bi-key me-1"></i> NSWS Identifiers</div>
-          <div class="mb-3">
-            <label class="form-label">Approval ID <span style="color:var(--danger)">*</span></label>
-            <input type="text" name="approvalId" class="form-control" required value="M009_D001_A076">
-          </div>
-          <div class="mb-3">
-            <label class="form-label">SWS ID <span style="color:var(--danger)">*</span></label>
-            <input type="text" name="swsId" class="form-control" required placeholder="e.g., SW0121626967">
-          </div>
-          <div class="mb-3">
-            <label class="form-label">Project Number <span style="color:var(--danger)">*</span></label>
-            <input type="text" name="projectNumber" class="form-control" required placeholder="e.g., P_1">
-          </div>
+<% }; %>
+<main id="main" class="page page-auth is-wide" tabindex="-1">
+  <h1>Register a mill</h1>
+  <p>All fields are required. The mill details go into every return you file, so enter them exactly as they are registered with NSWS.</p>
+  <%- include('partials/auth-error') %>
+  <form method="POST" action="/register" data-once data-keep>
+    <div class="auth-columns">
+      <fieldset>
+        <legend>Your account</legend>
+        <div class="fld">
+          <label for="email">Email</label>
+          <div class="ctl"><input type="email" id="email" name="email" class="form-control" required autocomplete="username" value="<%= given.email || '' %>"></div>
         </div>
-        <div class="col-md-6">
-          <div class="section-title"><i class="bi bi-building me-1"></i> Sugar Mill Details</div>
-          <div class="mb-3">
-            <label class="form-label">Name of Undertaking/Group <span style="color:var(--danger)">*</span></label>
-            <input type="text" name="undertakingName" class="form-control" required placeholder="e.g., Bajaj Hindusthan">
-          </div>
-          <div class="mb-3">
-            <label class="form-label">Plant Name <span style="color:var(--danger)">*</span></label>
-            <input type="text" name="plantName" class="form-control" required placeholder="e.g., GURDASPUR">
-          </div>
-          <div class="mb-3">
-            <label class="form-label">Plant Code <span style="color:var(--danger)">*</span></label>
-            <input type="text" name="plantCode" class="form-control" required placeholder="e.g., 101">
-          </div>
-          <div class="mb-3">
-            <label class="form-label">State <span style="color:var(--danger)">*</span></label>
-            <select name="state" class="form-select" required>
-              <option value="">Select State</option>
-              <option>ANDHRA PRADESH</option><option>ASSAM</option><option>BIHAR</option>
-              <option>CHHATTISGARH</option><option>GOA</option><option>GUJARAT</option>
-              <option>HARYANA</option><option>HIMACHAL PRADESH</option><option>JHARKHAND</option>
-              <option>KARNATAKA</option><option>KERALA</option><option>MADHYA PRADESH</option>
-              <option>MAHARASHTRA</option><option>MANIPUR</option><option>MEGHALAYA</option>
-              <option>MIZORAM</option><option>NAGALAND</option><option>ODISHA</option>
-              <option>PUNJAB</option><option>RAJASTHAN</option><option>SIKKIM</option>
-              <option>TAMIL NADU</option><option>TELANGANA</option><option>TRIPURA</option>
-              <option>UTTAR PRADESH</option><option>UTTARAKHAND</option><option>WEST BENGAL</option>
-            </select>
-          </div>
-          <div class="mb-3">
-            <label class="form-label">Capacity (TCD) <span style="color:var(--danger)">*</span></label>
-            <input type="text" name="capacity" class="form-control" required placeholder="e.g., 5000">
-          </div>
+        <%- include('partials/password', { id: 'password', label: 'Password', autocomplete: 'new-password', hint: 'At least 6 characters.' }) %>
+      </fieldset>
+      <fieldset>
+        <legend>NSWS identifiers</legend>
+        <% text('approvalId', 'Approval ID', 'Leave as it is unless NSWS gave you a different one.');
+           text('swsId', 'SWS ID', 'Looks like SW0000000000.');
+           text('projectNumber', 'Project number', 'Looks like P_1.'); %>
+      </fieldset>
+      <fieldset>
+        <legend>Sugar mill</legend>
+        <% text('undertakingName', 'Name of the undertaking / group');
+           text('plantName', 'Plant name');
+           text('plantCode', 'Plant code'); %>
+      </fieldset>
+      <fieldset>
+        <legend>Location and size</legend>
+        <div class="fld">
+          <label for="state">State</label>
+          <div class="ctl"><select id="state" name="state" class="form-select" required>
+            <option value="">Choose a state</option>
+            <% STATES.forEach(s => { %><option<%- given.state === s ? ' selected' : '' %>><%= s %></option><% }); %>
+          </select></div>
         </div>
-      </div>
-      <button type="submit" class="btn btn-success-modern w-100 mt-3" style="padding: 12px;">
-        <i class="bi bi-person-plus me-1"></i> Create Account
-      </button>
-    </form>
-    <div class="text-center mt-3">
-      <a href="/login" class="link-accent">Already have an account? <strong>Sign in</strong></a>
+        <% text('capacity', 'Capacity', 'In TCD for sugar mills, in TPD for refineries. Figures only.', ' inputmode="decimal"'); %>
+      </fieldset>
     </div>
-  </div>
-</div>
+    <button type="submit" class="btn btn-main" data-busy="Creating account&hellip;">Create account</button>
+  </form>
+  <p class="auth-links"><a href="/login">Already registered? Sign in</a></p>
+</main>
 <%- include('partials/footer') %>

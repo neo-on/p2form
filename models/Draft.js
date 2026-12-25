@@ -1,10 +1,9 @@
 const mongoose = require('mongoose');
 
 const draftSchema = new mongoose.Schema({
-  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   name: { type: String, required: true, trim: true, maxlength: 100 },
   formData: { type: mongoose.Schema.Types.Mixed, required: true },
-  p2Json: { type: mongoose.Schema.Types.Mixed, required: true },
 
   // Denormalized for display without parsing formData
   sugarSeason: { type: String, default: '' },

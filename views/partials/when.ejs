@@ -1,0 +1,3 @@
+<% /* The droplet runs on UTC and the mills on IST, so the zone must be explicit. */
+const moment = new Date(at);
+if (isNaN(moment)) { %>Not recorded<% } else { %><time datetime="<%= moment.toISOString() %>"><%= moment.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) %></time><% } %>

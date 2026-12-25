@@ -1,4 +1,9 @@
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-  <script src="/js/form.js"></script>
-</body>
+<%
+const v = typeof assetVersion === 'undefined' ? '' : `?v=${encodeURIComponent(assetVersion)}`;
+const extra = typeof scripts === 'undefined' ? [] : scripts;
+%>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<script src="/js/app.js<%= v %>"></script>
+<% extra.forEach(name => { %><script src="/js/<%= name %>.js<%= v %>"></script>
+<% }); %></body>
 </html>

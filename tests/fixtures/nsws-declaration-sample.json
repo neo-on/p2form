@@ -1,0 +1,912 @@
+[
+  {
+    "approvalId": "M009_D001_A076",
+    "swsId": "SW0000000000",
+    "projectNumber": "P_14",
+    "forms": [
+      {
+        "name": "P2 Form (Directorate of Sugar)",
+        "sections": [
+          {
+            "sectionName": "Form applied for -",
+            "fieldResponses": [
+              [
+                {
+                  "fieldName": "Sugar Season",
+                  "inputValue": "2026-27"
+                }
+              ],
+              [
+                {
+                  "fieldName": "Month",
+                  "inputValue": "November"
+                }
+              ]
+            ]
+          },
+          {
+            "sectionName": "Sugar Mill Details",
+            "fieldResponses": [
+              [
+                {
+                  "fieldName": "Name of the Undertaking/Group",
+                  "inputValue": "SAMPLE UNDERTAKING"
+                }
+              ],
+              [
+                {
+                  "fieldName": "Plant Name",
+                  "inputValue": "SAMPLE PLANT"
+                }
+              ],
+              [
+                {
+                  "fieldName": "Plant Code",
+                  "inputValue": "99999"
+                }
+              ],
+              [
+                {
+                  "fieldName": "State",
+                  "inputValue": "KARNATAKA"
+                }
+              ]
+            ]
+          },
+          {
+            "sectionName": "Cane Crushed",
+            "fieldResponses": [
+              [
+                {
+                  "fieldName": "Capacity (In TCD for sugar mills/Tons Per Day (TPD) for refineries)",
+                  "inputValue": "100.00"
+                }
+              ],
+              [
+                {
+                  "fieldName": "Cane Crushed - During the Month (MT)",
+                  "inputValue": "101.11"
+                }
+              ],
+              [
+                {
+                  "fieldName": "Estimated sugarcane crushing during remaining period of current sugar season (in MT)",
+                  "inputValue": "101.22"
+                }
+              ],
+              [
+                {
+                  "fieldName": "Estimated total sugar production during current Sugar Season (in MT)",
+                  "inputValue": "101.33"
+                }
+              ]
+            ]
+          },
+          {
+            "sectionName": "Production of white / refined / Raw Sugar from Domestic sources",
+            "fieldResponses": [
+              [
+                {
+                  "fieldName": "Select",
+                  "inputValue": "[\"2(I) White / Refined Sugar\",\"2(II) Raw Sugar\",\"2(III) Procured sugar\",\"3(1) Diversion/sale of B-heavy/Syrup/sugarcane juice/sugar\",\"3(2) Ethanol Production\"]"
+                }
+              ],
+              [
+                {
+                  "fieldName": "2(I) White / Refined Sugar",
+                  "subFields": [
+                    {
+                      "fieldName": "a) From Cane - During the Month (MT)",
+                      "inputValue": "1.11"
+                    },
+                    {
+                      "fieldName": "b) From Reprocessing unmarketable old Sugar - During the Month (MT)",
+                      "inputValue": "2.11"
+                    },
+                    {
+                      "fieldName": "c) From raw procured from other domestic sugar mills - During the Month (MT)",
+                      "inputValue": "3.11"
+                    },
+                    {
+                      "fieldName": "c(1) From transferred white sugar from other domestic sugar mills - During the Month (MT)",
+                      "inputValue": "4.11"
+                    },
+                    {
+                      "fieldName": "c(2) From Raw Sugar used from own Stock - During the Month (MT)",
+                      "inputValue": "5.11"
+                    },
+                    {
+                      "fieldName": "c(3) White sugar produced from own stock of raw sugar - During the Month (MT)",
+                      "inputValue": "6.11"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "2(II) Raw Sugar",
+                  "subFields": [
+                    {
+                      "fieldName": "a) From Cane - During the Month (MT)",
+                      "inputValue": "7.11"
+                    },
+                    {
+                      "fieldName": "b) From Reprocessing unmarketable old Sugar - During the Month (MT)",
+                      "inputValue": "8.11"
+                    },
+                    {
+                      "fieldName": "c) Raw sugar procured from other domestic sugar mills",
+                      "inputValue": "9.11"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "2(III) Procured sugar",
+                  "subFields": [
+                    {
+                      "fieldName": "a) Raw Sugar - Internal transfer from other group sugar mills - During the Month (MT)",
+                      "inputValue": "10.11"
+                    },
+                    {
+                      "fieldName": "Internal transfer - Plant Code",
+                      "inputValue": "11.11"
+                    },
+                    {
+                      "fieldName": "Internal transfer - Plant Name",
+                      "inputValue": "plant 15"
+                    },
+                    {
+                      "fieldName": "b) From Imported Raw Sugar - During the Month (MT)",
+                      "inputValue": "12.11"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "3(1) Diversion/sale of B-heavy/Syrup/sugarcane juice/sugar",
+                  "subFields": [
+                    {
+                      "fieldName": "(i).a. Qty of Syrup/Sugarcane Juice/Sugar diverted for ethanol - During the Month (in MT)",
+                      "inputValue": "13.11"
+                    },
+                    {
+                      "fieldName": "(ii).a. Qty of B-Heavy diverted for ethanol - During the Month (MT)",
+                      "inputValue": "14.11"
+                    },
+                    {
+                      "fieldName": "(iii).a. Qty of C-Heavy diverted for ethanol - During the Month (MT)",
+                      "inputValue": "15.11"
+                    },
+                    {
+                      "fieldName": "(iv) Sale of B-Heavy - During the Month (MT)",
+                      "inputValue": "16.11"
+                    },
+                    {
+                      "fieldName": "(v) Sale of Syrup/Sugarcane Juice/Sugar - During the Month (MT)",
+                      "inputValue": "17.11"
+                    },
+                    {
+                      "fieldName": "(vi) Sale of C-Heavy - During the Month (MT)",
+                      "inputValue": "18.11"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "3(2) Ethanol Production",
+                  "subFields": [
+                    {
+                      "fieldName": "(i).b. Ethanol Production from In-house Syrup/Sugarcane Juice/Sugar - During the Month (in KL)",
+                      "inputValue": "19.11"
+                    },
+                    {
+                      "fieldName": "(ii).b. Ethanol Production from In-house B-Heavy - During the Month (in KL)",
+                      "inputValue": "20.11"
+                    },
+                    {
+                      "fieldName": "(iii).b. Ethanol Production from In-house C-Heavy - During the Month (in KL)",
+                      "inputValue": "21.11"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "4. Recovery % age",
+                  "subFields": [
+                    {
+                      "fieldName": "4 (i) Purity of Mixed Juice (Monthly Average) - During Month (in MT)",
+                      "inputValue": "40.22"
+                    },
+                    {
+                      "fieldName": "4 (ii) Pol in Mixed Juice % Cane (Monthly Average) - During the Month (in MT)",
+                      "inputValue": "23.11"
+                    }
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "sectionName": "Dispatches",
+            "fieldResponses": [
+              [
+                {
+                  "fieldName": "Select",
+                  "inputValue": "[\"6.1.1 Domestic Dispatch w.r.t. monthly release quantity\",\"6.1.2 Domestic Dispatch w.r.t. additional allotment, if any\",\"6.1.3 Domestic Dispatch w.r.t. extended quota\",\"6.1.4 Any other domestic Dispatch\",\"6.2 BISS Dispatch of unmarketable old Sugar for further processing\",\"6.3 Internal transfer of raw sugar within a group\",\"6.4 Internal transfer of white sugar within a group\",\"6.5 Sale of raw sugar to other sugar mills for domestic purpose\"]"
+                }
+              ],
+              [
+                {
+                  "fieldName": "6.1.1 Domestic Dispatch w.r.t. monthly release quantity",
+                  "subFields": [
+                    {
+                      "fieldName": "Release Order - Date",
+                      "inputValue": "01/12/2024"
+                    },
+                    {
+                      "fieldName": "Release order - Qty Released (MT)",
+                      "inputValue": "1"
+                    },
+                    {
+                      "fieldName": "Qty Dispatched - During the Month (MT)",
+                      "inputValue": "25.11"
+                    },
+                    {
+                      "fieldName": "Remarks",
+                      "inputValue": "r1"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "6.1.2 Domestic Dispatch w.r.t. additional allotment, if any",
+                  "subFields": [
+                    {
+                      "fieldName": "Release Order - Date",
+                      "inputValue": "02/12/2024"
+                    },
+                    {
+                      "fieldName": "Release order - Qty Released (MT)",
+                      "inputValue": "2"
+                    },
+                    {
+                      "fieldName": "Qty Dispatched - During the Month (MT)",
+                      "inputValue": "27.11"
+                    },
+                    {
+                      "fieldName": "Remarks",
+                      "inputValue": "r2"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "6.1.3 Domestic Dispatch w.r.t. extended quota",
+                  "subFields": [
+                    {
+                      "fieldName": "Release Order - Date",
+                      "inputValue": "03/12/2024"
+                    },
+                    {
+                      "fieldName": "Release order - Qty Released (MT)",
+                      "inputValue": "3"
+                    },
+                    {
+                      "fieldName": "Qty Dispatched - During the Month (MT)",
+                      "inputValue": "29.11"
+                    },
+                    {
+                      "fieldName": "Remarks",
+                      "inputValue": "r3"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "6.1.4 Any other domestic Dispatch",
+                  "subFields": [
+                    {
+                      "fieldName": "Release Order - Date",
+                      "inputValue": "04/12/2024"
+                    },
+                    {
+                      "fieldName": "Release order - Qty Released (MT)",
+                      "inputValue": "4"
+                    },
+                    {
+                      "fieldName": "Qty Dispatched - During the Month (MT)",
+                      "inputValue": "31.11"
+                    },
+                    {
+                      "fieldName": "Remarks",
+                      "inputValue": "r4"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "6.2 BISS Dispatch of unmarketable old Sugar for further processing",
+                  "subFields": [
+                    {
+                      "fieldName": "Release Order - Date",
+                      "inputValue": "05/12/2024"
+                    },
+                    {
+                      "fieldName": "Qty Used for reprocessing - During the Month (MT)",
+                      "inputValue": "32.11"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "6.3 Internal transfer of raw sugar within a group",
+                  "serialNumber": "1",
+                  "subFields": [
+                    {
+                      "fieldName": "Plant code of sugar mill to which sugar transferred",
+                      "inputValue": "1"
+                    },
+                    {
+                      "fieldName": "Qty Transferred to other mills - During the Month (MT)",
+                      "inputValue": "33.11"
+                    }
+                  ]
+                },
+                {
+                  "fieldName": "6.3 Internal transfer of raw sugar within a group",
+                  "serialNumber": "2",
+                  "subFields": [
+                    {
+                      "fieldName": "Plant code of sugar mill to which sugar transferred",
+                      "inputValue": "2"
+                    },
+                    {
+                      "fieldName": "Qty Transferred to other mills - During the Month (MT)",
+                      "inputValue": "34.11"
+                    }
+                  ]
+                },
+                {
+                  "fieldName": "6.3 Internal transfer of raw sugar within a group",
+                  "serialNumber": "3",
+                  "subFields": [
+                    {
+                      "fieldName": "Plant code of sugar mill to which sugar transferred",
+                      "inputValue": "0"
+                    },
+                    {
+                      "fieldName": "Qty Transferred to other mills - During the Month (MT)",
+                      "inputValue": "0"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "6.4 Internal transfer of white sugar within a group",
+                  "serialNumber": "1",
+                  "subFields": [
+                    {
+                      "fieldName": "Plant code of sugar mill to which sugar transferred",
+                      "inputValue": "3"
+                    },
+                    {
+                      "fieldName": "Qty Transferred to other mills - During the Month (MT)",
+                      "inputValue": "35.11"
+                    }
+                  ]
+                },
+                {
+                  "fieldName": "6.4 Internal transfer of white sugar within a group",
+                  "serialNumber": "2",
+                  "subFields": [
+                    {
+                      "fieldName": "Plant code of sugar mill to which sugar transferred",
+                      "inputValue": "4"
+                    },
+                    {
+                      "fieldName": "Qty Transferred to other mills - During the Month (MT)",
+                      "inputValue": "36.11"
+                    }
+                  ]
+                },
+                {
+                  "fieldName": "6.4 Internal transfer of white sugar within a group",
+                  "serialNumber": "3",
+                  "subFields": [
+                    {
+                      "fieldName": "Plant code of sugar mill to which sugar transferred",
+                      "inputValue": "0"
+                    },
+                    {
+                      "fieldName": "Qty Transferred to other mills - During the Month (MT)",
+                      "inputValue": "0"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "6.5 Sale of raw sugar to other sugar mills for domestic purpose",
+                  "serialNumber": "1",
+                  "subFields": [
+                    {
+                      "fieldName": "Plant code of sugar mill to which sugar transferred",
+                      "inputValue": "5"
+                    },
+                    {
+                      "fieldName": "Qty Transferred to other mills - During the Month (MT)",
+                      "inputValue": "37.11"
+                    }
+                  ]
+                },
+                {
+                  "fieldName": "6.5 Sale of raw sugar to other sugar mills for domestic purpose",
+                  "serialNumber": "2",
+                  "subFields": [
+                    {
+                      "fieldName": "Plant code of sugar mill to which sugar transferred",
+                      "inputValue": "6"
+                    },
+                    {
+                      "fieldName": "Qty Transferred to other mills - During the Month (MT)",
+                      "inputValue": "38.11"
+                    }
+                  ]
+                },
+                {
+                  "fieldName": "6.5 Sale of raw sugar to other sugar mills for domestic purpose",
+                  "serialNumber": "3",
+                  "subFields": [
+                    {
+                      "fieldName": "Plant code of sugar mill to which sugar transferred",
+                      "inputValue": "0.00"
+                    },
+                    {
+                      "fieldName": "Qty Transferred to other mills - During the Month (MT)",
+                      "inputValue": "0.00"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "HSN code and related details",
+                  "subFields": [
+                    {
+                      "fieldName": "Total Quantity of Sales (in MT) for HSN Code - 17011490",
+                      "inputValue": "39.11"
+                    },
+                    {
+                      "fieldName": "Total Quantity of Sales (in MT) for HSN Code - 17019990",
+                      "inputValue": "40.11"
+                    },
+                    {
+                      "fieldName": "Total Quantity of Sales (in MT) for HSN Code - Others",
+                      "inputValue": "41.11"
+                    }
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "sectionName": "Export",
+            "fieldResponses": [
+              [
+                {
+                  "fieldName": "Select",
+                  "inputValue": "[\"6.6 (a) Export under OGL/Export Quota- (i) White/ refined Sugar\",\"6.6 (a) Export under OGL- (ii) Raw Sugar (including SEZ refinery)\",\"6.6 (a) Export under OGL- (iii) Raw Sugar Sold to Refineries for Export by Invoice\",\"6.6 (b) Export under AAS (White Sugar)\"]"
+                }
+              ],
+              [
+                {
+                  "fieldName": "6.6 (a) Export under OGL/Export Quota- (i) White/ refined Sugar",
+                  "subFields": [
+                    {
+                      "fieldName": "Release Order (if applicable) - No.",
+                      "inputValue": "1"
+                    },
+                    {
+                      "fieldName": "Release Order (if applicable) - Date",
+                      "inputValue": "08/12/2024"
+                    },
+                    {
+                      "fieldName": "Release Order (if applicable) - Qty released (MT)",
+                      "inputValue": "42.11"
+                    },
+                    {
+                      "fieldName": "Qty Dispatched - During the Month (MT)",
+                      "inputValue": "43.11"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "6.6 (a) Export under OGL- (ii) Raw Sugar (including SEZ refinery)",
+                  "subFields": [
+                    {
+                      "fieldName": "Release Order (if applicable) - No.",
+                      "inputValue": "2"
+                    },
+                    {
+                      "fieldName": "Release Order (if applicable) - Date",
+                      "inputValue": "09/12/2024"
+                    },
+                    {
+                      "fieldName": "Release Order (if applicable) - Qty released (MT)",
+                      "inputValue": "44.11"
+                    },
+                    {
+                      "fieldName": "Qty Dispatched - During the Month (MT)",
+                      "inputValue": "45.11"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "6.6 (a) Export under OGL- (iii) Raw Sugar Sold to Refineries for Export by Invoice",
+                  "subFields": [
+                    {
+                      "fieldName": "Release Order (if applicable) - No.",
+                      "inputValue": "3"
+                    },
+                    {
+                      "fieldName": "Release Order (if applicable) - Date",
+                      "inputValue": "10/12/2024"
+                    },
+                    {
+                      "fieldName": "Qty Dispatched - During the Month (MT)",
+                      "inputValue": "46.11"
+                    },
+                    {
+                      "fieldName": "Name of mill/refinery to whom sold",
+                      "inputValue": "mill nammmee"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "6.6 (b) Export under AAS (White Sugar)",
+                  "subFields": [
+                    {
+                      "fieldName": "Export Order (if applicable) - No.",
+                      "inputValue": "4"
+                    },
+                    {
+                      "fieldName": "Export Order (if applicable) - Date",
+                      "inputValue": "11/12/2024"
+                    },
+                    {
+                      "fieldName": "Export Order (if applicable) - Qty released",
+                      "inputValue": "47.11"
+                    },
+                    {
+                      "fieldName": "Qty Received - During the Month (MT)",
+                      "inputValue": "48.11"
+                    }
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "sectionName": "Import",
+            "fieldResponses": [
+              [
+                {
+                  "fieldName": "Is there any import applicable?",
+                  "inputValue": "Yes"
+                }
+              ],
+              [
+                {
+                  "fieldName": "6.7 (a) Import under OGL – (i) White/refined Sugar - Qty Received - During the Month (MT)",
+                  "inputValue": "49.11"
+                }
+              ],
+              [
+                {
+                  "fieldName": "6.7 (a) Import under OGL – (ii) Raw Sugar - Qty Received - During the Month (MT)",
+                  "inputValue": "50.11"
+                }
+              ],
+              [
+                {
+                  "fieldName": "6.7 (b) Import under AAS - Qty Received - During the Month (MT)",
+                  "inputValue": "51.11"
+                }
+              ]
+            ]
+          },
+          {
+            "sectionName": "Stock of Sugar (In MT)",
+            "fieldResponses": [
+              [
+                {
+                  "fieldName": "Factory Premises - White Sugar",
+                  "subFields": [
+                    {
+                      "fieldName": "Opening Stock",
+                      "inputValue": "211.11"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "Factory Premises - BISS / Brown Sugar, If any",
+                  "subFields": [
+                    {
+                      "fieldName": "Opening Stock",
+                      "inputValue": "52.11"
+                    },
+                    {
+                      "fieldName": "Closing Stock",
+                      "inputValue": "53.11"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "Factory Premises - Raw Sugar",
+                  "subFields": [
+                    {
+                      "fieldName": "Opening Stock",
+                      "inputValue": "193.11"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "Outside Godown (Duty paid) - White Sugar",
+                  "subFields": [
+                    {
+                      "fieldName": "Opening Stock",
+                      "inputValue": "54.11"
+                    },
+                    {
+                      "fieldName": "Closing Stock",
+                      "inputValue": "55.11"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "Outside Godown (Duty paid) - BISS / Brown Sugar, If any",
+                  "subFields": [
+                    {
+                      "fieldName": "Opening Stock",
+                      "inputValue": "56.11"
+                    },
+                    {
+                      "fieldName": "Closing Stock",
+                      "inputValue": "57.11"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "Outside Godown (Duty paid) - Raw Sugar",
+                  "subFields": [
+                    {
+                      "fieldName": "Opening Stock",
+                      "inputValue": "58.11"
+                    },
+                    {
+                      "fieldName": "Closing Stock",
+                      "inputValue": "79.33"
+                    }
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "sectionName": "Packing details of Sugar (In MT)",
+            "fieldResponses": [
+              [
+                {
+                  "fieldName": "50 Kg Jute Bag - Qty in MT",
+                  "inputValue": "65.22"
+                }
+              ],
+              [
+                {
+                  "fieldName": "100 Kg Jute Bag - Qty in MT",
+                  "inputValue": "61.11"
+                }
+              ],
+              [
+                {
+                  "fieldName": "50 Kg PP/HDPE Bag - Qty in MT",
+                  "inputValue": "62.11"
+                }
+              ],
+              [
+                {
+                  "fieldName": "Other Retail Bags (<= 25 Kg and > 100 Kg)/ Loose Sugar - Qty in MT",
+                  "inputValue": "63.11"
+                }
+              ]
+            ]
+          },
+          {
+            "sectionName": "Cane Dues Data",
+            "fieldResponses": [
+              [
+                {
+                  "fieldName": "Sugar Season - 2026-27",
+                  "subFields": [
+                    {
+                      "fieldName": "Cane Price Payable (in Rs Cr) - During the Month",
+                      "inputValue": "65.11"
+                    },
+                    {
+                      "fieldName": "Cane Price Paid (in Rs Cr) - During the Month",
+                      "inputValue": "64.11"
+                    },
+                    {
+                      "fieldName": "No. of farmers from which cane procured",
+                      "inputValue": "450"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "Sugar Season - 2025-26",
+                  "subFields": [
+                    {
+                      "fieldName": "Cane Crushed",
+                      "inputValue": "66.22"
+                    },
+                    {
+                      "fieldName": "Sugar Production (in MT)",
+                      "inputValue": "67.22"
+                    },
+                    {
+                      "fieldName": "Sugar Recovery",
+                      "inputValue": "68.22"
+                    },
+                    {
+                      "fieldName": "Cane Price Payable (in Rs Cr) - During the Sugar Season",
+                      "inputValue": "70.22"
+                    },
+                    {
+                      "fieldName": "Cane Price Paid (in Rs Cr) - During the Month",
+                      "inputValue": "1"
+                    },
+                    {
+                      "fieldName": "No. of farmers from which cane procured - During the Month",
+                      "inputValue": "450"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "Sugar Season - 2024-25",
+                  "subFields": [
+                    {
+                      "fieldName": "Cane Crushed",
+                      "inputValue": "71.22"
+                    },
+                    {
+                      "fieldName": "Sugar Production (in MT)",
+                      "inputValue": "72.22"
+                    },
+                    {
+                      "fieldName": "Sugar Recovery",
+                      "inputValue": "73.22"
+                    },
+                    {
+                      "fieldName": "Cane Price Payable (in Rs Cr) - During the Sugar Season",
+                      "inputValue": "75.22"
+                    },
+                    {
+                      "fieldName": "Cane Price Paid (in Rs Cr) - During the Month",
+                      "inputValue": "0.01"
+                    },
+                    {
+                      "fieldName": "No. of farmers from which cane procured - During the Month",
+                      "inputValue": "452"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "Sugar Season - 2023-24",
+                  "subFields": [
+                    {
+                      "fieldName": "Cane Crushed",
+                      "inputValue": "76.22"
+                    },
+                    {
+                      "fieldName": "Sugar Production (in MT)",
+                      "inputValue": "77.22"
+                    },
+                    {
+                      "fieldName": "Sugar Recovery",
+                      "inputValue": "78.22"
+                    },
+                    {
+                      "fieldName": "Cane Price Payable (in Rs Cr) - During the Sugar Season",
+                      "inputValue": "80.22"
+                    },
+                    {
+                      "fieldName": "Cane Price Paid (in Rs Cr) - During the Month",
+                      "inputValue": "0.01"
+                    },
+                    {
+                      "fieldName": "No. of farmers from which cane procured",
+                      "inputValue": "452"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "fieldName": "Sugar Season - 2022-23",
+                  "subFields": [
+                    {
+                      "fieldName": "Cane Crushed",
+                      "inputValue": "81.22"
+                    },
+                    {
+                      "fieldName": "Sugar Production (in MT)",
+                      "inputValue": "82.22"
+                    },
+                    {
+                      "fieldName": "Sugar Recovery",
+                      "inputValue": "83.22"
+                    },
+                    {
+                      "fieldName": "Cane Price Payable (in Rs Cr) - During the Sugar Season",
+                      "inputValue": "85.22"
+                    },
+                    {
+                      "fieldName": "Cane Price Paid (in Rs Cr) - During the Month",
+                      "inputValue": "0.01"
+                    },
+                    {
+                      "fieldName": "No. of farmers from which cane procured",
+                      "inputValue": "454"
+                    }
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "sectionName": "Declaration",
+            "fieldResponses": [
+              {
+                "fieldName": "I certify that with effect from 15.09.2026, no sugar has been sold by the sugar mill to any dealer who is not registered on the Sugar Management Portal (https://foodstock.dfpd.gov.in/) of the Department of Food and Public Distribution (DFPD), Government of India.",
+                "inputValue": "Yes"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

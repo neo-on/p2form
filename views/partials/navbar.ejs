@@ -1,0 +1,26 @@
+<%
+const account = (typeof user !== 'undefined' && user) ? user : null;
+const here = typeof active === 'undefined' ? '' : active;
+const links = [
+  { key: 'form', href: '/', long: 'New return', short: 'New' },
+  { key: 'drafts', href: '/drafts', long: 'Drafts', short: 'Drafts' },
+  { key: 'filed', href: '/past-requests', long: 'Filed returns', short: 'Filed' }
+];
+%>
+<header class="topbar">
+  <a href="/" class="brand">P2 Form</a>
+  <% if (account) { %>
+    <nav class="topbar-links" aria-label="Main">
+      <% links.forEach(l => { %>
+        <a href="<%= l.href %>"<%- here === l.key ? ' aria-current="page"' : '' %>><span class="long"><%= l.long %></span><span class="short"><%= l.short %></span></a>
+      <% }); %>
+    </nav>
+  <% } %>
+  <div class="topbar-end">
+    <% if (account) { %><span class="topbar-user"><%= account.email %></span><% } %>
+    <button type="button" class="icon-btn" data-theme-toggle aria-label="Switch between light and dark theme" title="Light or dark theme"><i class="bi bi-circle-half" aria-hidden="true"></i></button>
+    <% if (account) { %>
+      <a href="/logout" class="icon-btn" aria-label="Log out" title="Log out"><i class="bi bi-box-arrow-right" aria-hidden="true"></i></a>
+    <% } %>
+  </div>
+</header>
