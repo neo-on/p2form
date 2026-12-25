@@ -1,26 +1,17 @@
-node_modules
-npm-debug.log
-.env
-.env.example
-.git
-.github
-.gitignore
-*.md
-seed.js
+# Only what the app needs at runtime goes into the image. The repository also holds invoices,
+# tests and server configuration, so everything is excluded unless listed here.
+*
+!package.json
+!package-lock.json
+!*.js
+!config
+!middleware
+!models
+!routes
+!utils
+!views
+!public
 
-# Test & dev files
-tests/
+# Development and PM2 only
 jest.config.js
-coverage/
-test-output.txt
-
-# Deployment configs (not needed inside container)
-deploy-vps.sh
-nginx.conf
 ecosystem.config.js
-docker-compose.yml
-Dockerfile
-.dockerignore
-
-# Logs
-logs/

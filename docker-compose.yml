@@ -3,20 +3,23 @@ services:
     build: .
     container_name: p2-form-app
     restart: unless-stopped
+    # Reaps the health check processes and passes signals on to Node
+    init: true
+    # Only for nginx on the same host. Docker's published ports bypass the ufw firewall, and
+    # the app needs nginx in front anyway: its session cookie is only sent over HTTPS.
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     env_file:
       - .env
     environment:
-      - NODE_ENV=production
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3000/login"]
-      interval: 30s
-      timeout: 5s
-      start_period: 15s
-      retries: 3
+      # The port mapping and the health check rely on it, whatever .env says
+      PORT: "3000"
+    # The app finishes open requests on shutdown, and an NSWS call can take 30 s
+    stop_grace_period: 40s
+    # Above the 250 MB at which the V8 heap is full, see ecosystem.config.js
+    mem_limit: 320m
     logging:
       driver: json-file
       options:
         max-size: "5m"
-        max-file: "2"
+        max-file: "3"

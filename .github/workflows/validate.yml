@@ -1,0 +1,78 @@
+# The checks shared by pr-validation.yml and deploy.yml
+name: Validate
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        type: string
+        default: '22'
+    outputs:
+      summary:
+        description: Test totals and failed tests, as plain text
+        value: ${{ jobs.test.outputs.summary }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    # Naming the shell turns on pipefail. Without it, "npm test | tee" reports the exit
+    # code of tee and a failing test suite passes.
+    shell: bash
+
+jobs:
+  test:
+    name: Node ${{ inputs.node-version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      summary: ${{ steps.summary.outputs.text }}
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+
+      # The tests run against a real mongod, a download of well over 100 MB.
+      - uses: actions/cache@v5
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongod-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: mongod-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      # The tests do not load every file, and a broken template only shows up as an
+      # error page in production.
+      - name: Check syntax of scripts and templates
+        run: |
+          git ls-files -z '*.js' | xargs -0 -n 1 node --check
+          git ls-files -z 'views/*.ejs' | xargs -0 node -e '
+            const ejs = require("ejs"), fs = require("fs");
+            for (const filename of process.argv.slice(1)) ejs.compile(fs.readFileSync(filename, "utf8"), { filename });
+          '
+
+      - name: Run tests
+        run: npm test -- --ci --coverageReporters=text 2>&1 | tee test-output.txt
+
+      - name: Summarise tests
+        id: summary
+        if: ${{ !cancelled() && hashFiles('test-output.txt') != '' }}
+        run: |
+          {
+            echo '## 🧪 Tests (Node ${{ inputs.node-version }})'
+            echo '```'
+            grep -E '^(Tests|Test Suites|Time):|^ +● ' test-output.txt | sort -u || true
+            sed -n '/^-.*|/,$ { /|/p }' test-output.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo 'text<<END_OF_SUMMARY'
+            grep -E '^(Tests|Test Suites|Time):|^ +● |^All files' test-output.txt | sort -u | head -n 40 || true
+            echo 'END_OF_SUMMARY'
+          } >> "$GITHUB_OUTPUT"

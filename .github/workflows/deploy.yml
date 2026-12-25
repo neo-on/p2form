@@ -3,115 +3,174 @@ name: Deploy to VPS
 on:
   push:
     branches: [main]
+    # Documents do not change the running app. Root-level PDF/HTML files are invoices.
+    paths-ignore: ['**.md', '*.pdf', '*.html']
+  workflow_dispatch:
 
-# Prevent parallel deployments — only one deploy at a time
+# One deploy at a time; a running one is never interrupted
 concurrency:
   group: production-deploy
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   validate:
     name: 🧪 Pre-Deploy Validation
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Validate all source files
-        run: |
-          for f in server.js routes/*.js models/*.js middleware/*.js utils/*.js config/*.js; do
-            node -c "$f"
-          done
-
-      - name: Run full test suite
-        run: npm test -- --ci
-
-      - name: Production audit
-        run: npm audit --omit=dev --audit-level=critical || true
+    strategy:
+      matrix:
+        # 20 is what existing droplets run, 22 is what new installs get.
+        # Drop 20 once `node -v` on the server says 22.
+        node: ['20', '22']
+    uses: ./.github/workflows/validate.yml
+    with:
+      node-version: ${{ matrix.node }}
 
   deploy:
     name: 🚀 Deploy to Production
     needs: validate
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
+    permissions: {}
 
     steps:
       - name: Deploy via SSH
-        uses: appleboy/ssh-action@v1.2.1
+        # Pinned to a commit (v1.2.5), because this action is handed the server password.
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
         with:
           host: ${{ secrets.SERVER_IP }}
           username: ${{ secrets.SERVER_USER || 'root' }}
           password: ${{ secrets.SERVER_PASSWORD }}
           key: ${{ secrets.SERVER_SSH_KEY }}
-          # npm ci on a small VPS regularly needs several minutes.
-          command_timeout: 20m
+          command_timeout: 15m
+          # Runs in the login shell of the server user, so keep it POSIX sh.
+          # The logs of this repository are public: print nothing about other apps on the
+          # server and no more of the app's own log than the failed start.
           script: |
-            set -e
+            set -eu
 
-            APP_DIR="${{ secrets.APP_DIR || '/root/p2form' }}"
-            echo "=== 🚀 Production deployment starting ==="
-            cd "$APP_DIR"
+            cd "${{ secrets.APP_DIR || '/root/p2form' }}"
+            NEW="${{ github.sha }}"
+            PREV=$(git rev-parse HEAD)
+            # Inside the app directory, so that swapping node_modules is an instant rename.
+            STAGE=.deploy
 
-            # [1/5] Pull latest code
-            echo "[1/5] 📦 Pulling latest code..."
-            git fetch --all --prune
-            git reset --hard origin/main
+            # Allows 40 s: /healthz answers 503 until MongoDB is connected, and when the first
+            # attempt fails the app only tries again after several seconds.
+            healthy() {
+              tries=0
+              while [ "$tries" -lt 20 ]; do
+                sleep 2
+                code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' http://127.0.0.1:3000/healthz || true)
+                # Releases from before /healthz was added answer 404 there.
+                [ "$code" != 404 ] || code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' http://127.0.0.1:3000/login || true)
+                [ "$code" != 200 ] || return 0
+                tries=$((tries + 1))
+              done
+              echo "Health check failed, last answer: HTTP $code"
+              return 1
+            }
 
-            # [2/5] Install production dependencies
-            echo "[2/5] 🧩 Installing dependencies..."
-            npm ci --omit=dev --no-audit --no-fund --prefer-offline
+            # Delete and start instead of reload: a reload keeps old settings such as the
+            # exec mode, and in cluster mode it runs two processes side by side, which the
+            # double-filing guard in routes/form.js does not cover.
+            # Deleting waits until open requests are finished (kill_timeout).
+            run_release() {
+              git reset --quiet --hard "$1" || return 1
+              pm2 delete p2-form-app --silent || true
+              pm2 start ecosystem.config.js --env production --silent || return 1
+              healthy
+            }
 
-            # [3/5] Zero-downtime reload
-            echo "[3/5] 🔄 Reloading application..."
-            pm2 startOrReload ecosystem.config.js --env production --update-env
-            pm2 save
+            echo "[1/4] Fetching $NEW (running: $PREV)"
+            git fetch --quiet --no-tags origin main
+            LOCK=$(git rev-parse --verify "$NEW:package-lock.json")
 
-            # [4/5] Wait for startup and health check
-            echo "[4/5] 🩺 Running health checks..."
-            sleep 4
-
-            RETRIES=3
-            for i in $(seq 1 $RETRIES); do
-              HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/login 2>/dev/null || echo "000")
-              if [ "$HTTP_CODE" = "200" ]; then
-                echo "✅ Health check passed (HTTP $HTTP_CODE) on attempt $i"
-                break
-              fi
-              echo "⏳ Attempt $i/$RETRIES returned HTTP $HTTP_CODE, retrying in 3s..."
-              sleep 3
-            done
-
-            if [ "$HTTP_CODE" != "200" ]; then
-              echo "❌ Health check failed after $RETRIES attempts!"
-              echo "--- Recent PM2 logs ---"
-              pm2 logs p2-form-app --lines 30 --nostream || true
+            # npm only warns about an unsupported Node version, so refuse it here, before
+            # anything has changed.
+            NEED=$(git show "$NEW:package.json" | sed -n 's/.*"node": *">=\([0-9.]*\)".*/\1/p')
+            HAVE=$(node -p process.versions.node)
+            if [ "$(printf '%s\n' "$NEED" "$HAVE" | sort -V | head -n 1)" != "$NEED" ]; then
+              echo "❌ This release needs Node $NEED or newer, but the server has $HAVE."
+              echo "Nothing was changed, the site still runs $PREV"
+              echo "Upgrade Node on the server (this restarts every app that PM2 runs), then re-run this job:"
+              echo "  curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -"
+              echo "  sudo apt-get install -y nodejs && pm2 update"
               exit 1
             fi
 
-            # [5/5] Summary
-            echo ""
-            echo "=== ✅ Deployment successful ==="
-            pm2 status
+            # Keep the business documents and the tests out of the web server's directory.
+            git config core.sparseCheckout true
+            mkdir -p .git/info
+            printf '%s\n' '/*' '!/.github/' '!/tests/' '!/*.pdf' '!/*.html' > .git/info/sparse-checkout
+
+            # Installing beside the live node_modules means a failure here changes nothing.
+            rm -rf "$STAGE"
+            if [ "$(cat node_modules/.lock-id 2>/dev/null || true)" = "$LOCK" ]; then
+              echo "[2/4] Dependencies unchanged"
+            else
+              echo "[2/4] Installing dependencies"
+              mkdir "$STAGE"
+              git show "$NEW:package.json" > "$STAGE/package.json"
+              git show "$NEW:package-lock.json" > "$STAGE/package-lock.json"
+              if ! (cd "$STAGE" && nice npm ci --omit=dev --no-audit --no-fund --maxsockets=4 --cache ./npm-cache); then
+                rm -rf "$STAGE"
+                echo "❌ npm ci failed. Nothing was changed, the site still runs $PREV"
+                exit 1
+              fi
+              rm -rf "$STAGE/npm-cache"
+              echo "$LOCK" > "$STAGE/node_modules/.lock-id"
+            fi
+
+            echo "[3/4] Starting the new release"
+            mkdir -p logs
+            LOG_START=$(cat logs/error.log 2>/dev/null | wc -c)
+            if [ -d "$STAGE" ]; then
+              [ ! -d node_modules ] || mv node_modules "$STAGE/previous"
+              mv "$STAGE/node_modules" node_modules
+            fi
+
+            if ! run_release "$NEW"; then
+              echo "--- errors since the restart ---"
+              tail -c "+$((LOG_START + 1))" logs/error.log | head -n 20 || true
+              echo "--------------------------------"
+              echo "❌ $NEW does not work, rolling back to $PREV"
+              if [ -d "$STAGE/previous" ]; then
+                mv node_modules "$STAGE/failed"
+                mv "$STAGE/previous" node_modules
+              fi
+              if run_release "$PREV"; then
+                echo "↩️ Rolled back, the site runs $PREV again"
+              else
+                echo "🚨 $PREV is not healthy either. Check .env, MongoDB Atlas and: pm2 logs p2-form-app"
+              fi
+              rm -rf "$STAGE"
+              exit 1
+            fi
+
+            echo "[4/4] Cleaning up"
+            rm -rf "$STAGE"
+            pm2 save --silent
+            # Needs root. For any other server user, deploy-vps.sh installs it through sudo.
+            if [ -f logrotate.conf ] && [ -w /etc/logrotate.d ]; then
+              sed "s#__APP_DIR__#$PWD#; s#__USER__#$(id -un) $(id -gn)#" logrotate.conf > /etc/logrotate.d/p2form
+            fi
+            echo "✅ $NEW is live"
 
       - name: 📋 Deployment Summary
         if: always()
+        env:
+          # Through the environment, never inline: a commit message is untrusted text and
+          # would otherwise run as part of this script.
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          RESULT: ${{ job.status }}
         run: |
-          echo "## 🚀 Deployment Report" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Detail | Value |" >> $GITHUB_STEP_SUMMARY
-          echo "|--------|-------|" >> $GITHUB_STEP_SUMMARY
-          echo "| Branch | \`main\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| Commit | \`${{ github.sha }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| Trigger | ${{ github.event.head_commit.message }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Actor | @${{ github.actor }} |" >> $GITHUB_STEP_SUMMARY
+          {
+            echo "## 🚀 Deployment: $RESULT"
+            echo
+            echo "- Commit: \`$GITHUB_SHA\`"
+            printf -- '- Message: %s\n' "$(head -n 1 <<< "$COMMIT_MESSAGE")"
+            echo "- Started by: $GITHUB_ACTOR"
+          } >> "$GITHUB_STEP_SUMMARY"
