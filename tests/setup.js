@@ -11,8 +11,9 @@ beforeAll(async () => {
   // Set the environment variable purely so modules expecting MONGODB_URI are happy
   process.env.MONGODB_URI = uri;
   
-  // Prevent mongoose from throwing deprecation warnings loosely 
-  await mongoose.connect(uri);
+  // The driver loads "os" with a dynamic import(), which Jest's sandbox does not support.
+  // Without this the connection attempt retries silently until the test times out.
+  await mongoose.connect(uri, { runtimeAdapters: { os: require('os') } });
 });
 
 // Drop database cleanly after each test suite finishes its sub-block

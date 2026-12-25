@@ -59,19 +59,19 @@ describe('Database Models Simulation', () => {
     expect(error.code).toBe(11000);
   });
 
-  test('Draft seamlessly saves mapped data referencing proper User Context', async () => {
-    const draft = new Draft({
+  test('Draft keeps the answers and no copy of the payload', async () => {
+    const saved = await Draft.create({
       userId: new mongoose.Types.ObjectId(),
       name: 'Mock Test Draft',
       month: 'December',
       sugarSeason: '2025-26',
       formData: { check1: true },
-      p2Json: [{ data: "payload" }]
+      p2Json: [{ data: 'payload' }]
     });
 
-    const savedDraft = await draft.save();
-    expect(savedDraft.month).toBe('December');
-    expect(savedDraft.p2Json[0].data).toBe('payload');
+    const stored = await Draft.findById(saved._id).lean();
+    expect(stored).toMatchObject({ month: 'December', formData: { check1: true } });
+    expect(stored).not.toHaveProperty('p2Json');
   });
 
   test('Submission model persists all fields including request and response data', async () => {

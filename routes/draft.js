@@ -1,146 +1,129 @@
 const express = require('express');
 const router = express.Router();
+const mongoose = require('mongoose');
 const Draft = require('../models/Draft');
 const User = require('../models/User');
 const ensureAuth = require('../middleware/auth');
-const { buildP2Json } = require('../utils/jsonBuilder');
+const asyncHandler = require('../middleware/asyncHandler');
 const { normalizeFormData } = require('../utils/formFields');
+const { renderPreview } = require('../utils/preview');
 
-// GET /drafts — List all drafts for the logged-in user
-router.get('/drafts', ensureAuth, async (req, res) => {
-  const user = await User.findById(req.session.userId).lean();
-  const drafts = await Draft.find({ userId: req.session.userId })
-    .sort({ updatedAt: -1 })
-    .lean();
-  res.render('drafts', { user, drafts });
-});
+const MAX_LISTED = 200;
 
-// POST /drafts — Save a new draft from the preview page
-router.post('/drafts', ensureAuth, async (req, res) => {
-  try {
-    const { name } = req.body;
-    const formData = req.session.formData;
-    const p2Json = req.session.p2Json;
+// A malformed id is an unknown draft, not a server error.
+router.param('id', (req, res, next, id) => next(mongoose.isValidObjectId(id) ? undefined : 'router'));
 
-    if (!formData || !p2Json) {
-      return res.status(400).json({ error: 'No form data in session. Please fill the form first.' });
-    }
+function loadUser(req) {
+  return User.findById(req.session.userId).select('-password').lean();
+}
 
-    if (!name || !name.trim()) {
-      return res.status(400).json({ error: 'Draft name is required.' });
-    }
+function findDraft(req) {
+  return Draft.findOne({ _id: req.params.id, userId: req.session.userId }).select('name formData').lean();
+}
 
-    const draft = new Draft({
-      userId: req.session.userId,
-      name: name.trim(),
-      formData,
-      p2Json,
-      sugarSeason: formData.sugarSeason || '',
-      month: formData.month || ''
-    });
-    await draft.save();
+/**
+ * The answers a save request refers to: sent along by the form page, or left in the
+ * session by the preview page. Returns null when there are none.
+ */
+function answersToSave(req) {
+  const { formData } = req.body;
+  if (formData && typeof formData === 'object') return normalizeFormData(formData);
+  return req.session.formData || null;
+}
 
-    res.json({ success: true, id: draft._id, message: 'Draft saved successfully.' });
-  } catch (err) {
-    res.status(500).json({ error: err.message || 'Failed to save draft.' });
-  }
-});
-
-// GET /drafts/:id/preview — Load a draft into preview
-router.get('/drafts/:id/preview', ensureAuth, async (req, res) => {
-  try {
-    const draft = await Draft.findOne({ _id: req.params.id, userId: req.session.userId }).lean();
-    if (!draft) return res.redirect('/drafts');
-
-    const user = await User.findById(req.session.userId).lean();
-
-    // Always REBUILD the payload from the saved answers. draft.p2Json is only a
-    // historical snapshot: a draft saved before a builder fix would otherwise
-    // replay the old, rejected payload and the fix would appear to do nothing.
-    const formData = normalizeFormData(draft.formData);
-    const p2Json = buildP2Json(user, formData);
-
-    // Restore session state so Send/Back-to-edit work seamlessly
-    req.session.p2Json = p2Json;
+/** Makes the saved draft the one this session is working on. */
+function continueWithDraft(req, id, formData) {
+  // /send files the session's payload and then deletes the active draft. A payload built
+  // from other answers must not stay next to this draft, or it would delete the wrong one.
+  if (req.body.formData) {
     req.session.formData = formData;
-    req.session.activeDraftId = draft._id.toString();
-
-    res.render('preview', {
-      user,
-      p2Json: JSON.stringify(p2Json, null, 2),
-      jsonData: p2Json,
-      draft
-    });
-  } catch (err) {
-    res.redirect('/drafts');
+    req.session.p2Json = null;
   }
-});
+  req.session.activeDraftId = String(id);
+}
 
-// POST /drafts/:id/edit — Load draft data back into the form editor
-router.post('/drafts/:id/edit', ensureAuth, async (req, res) => {
-  try {
-    const draft = await Draft.findOne({ _id: req.params.id, userId: req.session.userId }).lean();
-    if (!draft) return res.redirect('/drafts');
+const draftName = req => (typeof req.body.name === 'string' ? req.body.name.trim().slice(0, 100) : '');
 
-    const user = await User.findById(req.session.userId).lean();
+// GET /drafts — List the drafts of the logged-in user
+router.get('/drafts', ensureAuth, asyncHandler(async (req, res) => {
+  const [user, drafts] = await Promise.all([
+    loadUser(req),
+    Draft.find({ userId: req.session.userId })
+      .sort({ updatedAt: -1 })
+      .limit(MAX_LISTED)
+      .select('name sugarSeason month updatedAt')
+      .lean()
+  ]);
+  res.render('drafts', { user, drafts });
+}));
 
-    // Restore form data into session
-    req.session.formData = draft.formData;
-    req.session.activeDraftId = draft._id.toString();
-
-    // Re-process checkbox fields to booleans for the EJS template
-    const formData = normalizeFormData(draft.formData);
-
-    res.render('home', { user, formData });
-  } catch (err) {
-    res.redirect('/drafts');
+// POST /drafts — Save a new draft from the form or the preview page
+router.post('/drafts', ensureAuth, asyncHandler(async (req, res) => {
+  const formData = answersToSave(req);
+  if (!formData) {
+    return res.status(400).json({ error: 'No form data in session. Please fill the form first.' });
   }
-});
+  const name = draftName(req);
+  if (!name) return res.status(400).json({ error: 'Draft name is required.' });
+
+  const draft = await Draft.create({
+    userId: req.session.userId,
+    name,
+    formData,
+    sugarSeason: formData.sugarSeason,
+    month: formData.month
+  });
+  continueWithDraft(req, draft._id, formData);
+  res.json({ success: true, id: draft._id, message: 'Draft saved successfully.' });
+}));
+
+// PUT /drafts/:id — Update an existing draft
+router.put('/drafts/:id', ensureAuth, asyncHandler(async (req, res) => {
+  const formData = answersToSave(req);
+  if (!formData) return res.status(400).json({ error: 'No form data in session.' });
+
+  const update = { formData, sugarSeason: formData.sugarSeason || '', month: formData.month || '' };
+  const name = draftName(req);
+  if (name) update.name = name;
+
+  const { matchedCount } = await Draft.updateOne({ _id: req.params.id, userId: req.session.userId }, update);
+  if (!matchedCount) return res.status(404).json({ error: 'Draft not found.' });
+
+  continueWithDraft(req, req.params.id, formData);
+  res.json({ success: true, id: req.params.id, message: 'Draft updated.' });
+}));
 
 // DELETE /drafts/:id — Delete a draft
-router.delete('/drafts/:id', ensureAuth, async (req, res) => {
-  try {
-    const result = await Draft.deleteOne({ _id: req.params.id, userId: req.session.userId });
-    if (result.deletedCount === 0) {
-      return res.status(404).json({ error: 'Draft not found.' });
-    }
-    res.json({ success: true, message: 'Draft deleted.' });
-  } catch (err) {
-    res.status(500).json({ error: err.message || 'Failed to delete draft.' });
-  }
-});
+router.delete('/drafts/:id', ensureAuth, asyncHandler(async (req, res) => {
+  const { deletedCount } = await Draft.deleteOne({ _id: req.params.id, userId: req.session.userId });
+  if (!deletedCount) return res.status(404).json({ error: 'Draft not found.' });
+  res.json({ success: true, message: 'Draft deleted.' });
+}));
 
-// PUT /drafts/:id — Update an existing draft with current session data
-router.put('/drafts/:id', ensureAuth, async (req, res) => {
-  try {
-    const { name } = req.body;
-    const formData = req.session.formData;
-    const p2Json = req.session.p2Json;
+// GET /drafts/:id/preview — Rebuild the payload from the saved answers and show it
+router.get('/drafts/:id/preview', ensureAuth, asyncHandler(async (req, res) => {
+  const [user, draft] = await Promise.all([loadUser(req), findDraft(req)]);
+  if (!draft) return res.redirect('/drafts');
 
-    if (!formData || !p2Json) {
-      return res.status(400).json({ error: 'No form data in session.' });
-    }
+  req.session.activeDraftId = String(draft._id);
+  await renderPreview(req, res, {
+    user,
+    formData: draft.formData,
+    draft: { _id: draft._id, name: draft.name }
+  });
+}));
 
-    const update = {
-      formData,
-      p2Json,
-      sugarSeason: formData.sugarSeason || '',
-      month: formData.month || ''
-    };
-    if (name && name.trim()) update.name = name.trim();
+// POST /drafts/:id/edit — Load a draft back into the form
+router.post('/drafts/:id/edit', ensureAuth, asyncHandler(async (req, res) => {
+  const [user, draft] = await Promise.all([loadUser(req), findDraft(req)]);
+  if (!draft) return res.redirect('/drafts');
 
-    const draft = await Draft.findOneAndUpdate(
-      { _id: req.params.id, userId: req.session.userId },
-      update,
-      { new: true }
-    );
+  const formData = normalizeFormData(draft.formData);
+  req.session.formData = formData;
+  req.session.p2Json = null;
+  req.session.activeDraftId = String(draft._id);
 
-    if (!draft) return res.status(404).json({ error: 'Draft not found.' });
-
-    res.json({ success: true, id: draft._id, message: 'Draft updated.' });
-  } catch (err) {
-    res.status(500).json({ error: err.message || 'Failed to update draft.' });
-  }
-});
+  res.render('home', { user, formData, draft: { _id: draft._id, name: draft.name } });
+}));
 
 module.exports = router;

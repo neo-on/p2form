@@ -5,29 +5,32 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js",
-    "seed": "node seed.js",
+    "dev": "node --watch server.js",
     "prod": "NODE_ENV=production node server.js",
-    "test": "jest --coverage"
+    "test": "jest --coverage",
+    "nsws:check": "node utils/nswsCheck.js"
   },
   "dependencies": {
     "axios": "^1.7.0",
     "bcryptjs": "^2.4.3",
     "compression": "^1.8.1",
-    "connect-mongo": "^5.1.0",
+    "connect-mongo": "^6.0.0",
     "dotenv": "^16.4.0",
     "ejs": "^3.1.10",
     "express": "^4.21.0",
     "express-rate-limit": "^8.3.1",
     "express-session": "^1.18.0",
     "helmet": "^8.1.0",
-    "mongoose": "^8.5.0",
-    "node-cache": "^5.1.2",
+    "mongodb": "~7.9.1",
+    "mongoose": "^9.13.6",
     "pdfkit": "^0.18.0"
   },
   "devDependencies": {
     "jest": "^30.3.0",
-    "mongodb-memory-server": "^11.0.1",
+    "mongodb-memory-server": "^12.1.0",
     "supertest": "^7.2.2"
+  },
+  "engines": {
+    "node": ">=20.19"
   }
 }

@@ -1,215 +1,225 @@
 const express = require('express');
 const router = express.Router();
-const rateLimit = require('express-rate-limit');
-const User = require('../models/User');
-const { getConnectionStatus } = require('../config/db');
+const { rateLimit } = require('express-rate-limit');
 const crypto = require('crypto');
-const NodeCache = require('node-cache');
 const axios = require('axios');
+const User = require('../models/User');
+const asyncHandler = require('../middleware/asyncHandler');
 
-// TTL of 900 seconds = 15 minutes
-const otpCache = new NodeCache({ stdTTL: 900, checkperiod: 120 });
+const MIN_PASSWORD_LENGTH = 6;
 
-// Send email via Brevo (Sendinblue) HTTP API — no SMTP, works on all VPS providers
-const sendBrevoEmail = async (to, subject, htmlContent) => {
-  const response = await axios.post('https://api.brevo.com/v3/smtp/email', {
+/** Form fields can arrive as arrays, objects or not at all; only strings count. */
+const text = value => (typeof value === 'string' ? value.trim() : '');
+const secret = value => (typeof value === 'string' ? value : '');
+const emailOf = value => text(value).toLowerCase();
+
+/** Limits attempts per IP address and shows the same page again when they run out. */
+function limitAttempts(view, max) {
+  return rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max,
+    handler: (req, res) => res.status(429).render(view, {
+      error: 'Too many attempts. Please wait 15 minutes and try again.',
+      email: emailOf(req.body.email)
+    })
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Password reset codes
+// ---------------------------------------------------------------------------
+
+/**
+ * Codes live in memory: there is one process, and a restart only means asking for a new one.
+ * Both caps are per account, because a 6-digit code can be guessed from many addresses.
+ */
+const CODE_LIFETIME_MS = 15 * 60 * 1000;
+const MAX_WRONG_CODES = 5;
+const MAX_CODES_PER_HOUR = 5;
+const resetCodes = new Map(); // email -> { code, expiresAt, wrong, sentAt: [timestamps] }
+
+function mayRequestCode(email) {
+  const hourAgo = Date.now() - 60 * 60 * 1000;
+  for (const [key, entry] of resetCodes) {
+    entry.sentAt = entry.sentAt.filter(t => t > hourAgo);
+    if (!entry.sentAt.length) resetCodes.delete(key);
+  }
+  const entry = resetCodes.get(email);
+  return !entry || entry.sentAt.length < MAX_CODES_PER_HOUR;
+}
+
+function storeCode(email, code) {
+  const sentAt = resetCodes.get(email)?.sentAt || [];
+  resetCodes.set(email, { code, expiresAt: Date.now() + CODE_LIFETIME_MS, wrong: 0, sentAt: [...sentAt, Date.now()] });
+}
+
+/** Compares a code. A correct one works once. */
+function useCode(email, code) {
+  const entry = resetCodes.get(email);
+  if (!entry || !entry.code || entry.expiresAt < Date.now()) return 'expired';
+  if (entry.code === code) {
+    entry.code = null;
+    return 'ok';
+  }
+  entry.wrong += 1;
+  if (entry.wrong < MAX_WRONG_CODES) return 'wrong';
+  entry.code = null;
+  return 'expired';
+}
+
+/** Email through Brevo's HTTPS API: hosting providers often block SMTP ports. */
+async function sendResetEmail(to, code) {
+  await axios.post('https://api.brevo.com/v3/smtp/email', {
     sender: {
       name: process.env.BREVO_SENDER_NAME || 'P2 Form Admin',
       email: process.env.BREVO_SENDER_EMAIL
     },
     to: [{ email: to }],
-    subject,
-    htmlContent
+    subject: 'Password Reset Verification Code',
+    htmlContent: `<p>You requested a password reset.</p>
+      <p>Your 6-digit Verification Code is: <strong>${code}</strong></p>
+      <p>This code will expire in 15 minutes. If you did not request this, please ignore this email.</p>`
   }, {
-    headers: {
-      'api-key': process.env.BREVO_API_KEY,
-      'Content-Type': 'application/json'
-    }
+    headers: { 'api-key': process.env.BREVO_API_KEY },
+    timeout: 10000
   });
-  return response;
-};
+}
 
-const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 15, // Limit each IP to 10 login requests per window
-  message: 'Too many login attempts, please try again later.'
-});
+// ---------------------------------------------------------------------------
+// Sign in, register, sign out
+// ---------------------------------------------------------------------------
 
-// GET /login
 router.get('/login', (req, res) => {
   if (req.session.userId) return res.redirect('/');
   res.render('login', { error: null });
 });
 
-// POST /login
-router.post('/login', loginLimiter, async (req, res) => {
-  if (!getConnectionStatus()) {
-    return res.render('login', { error: 'MongoDB is not connected. Please configure MONGODB_URI in .env and restart.' });
+router.post('/login', limitAttempts('login', 15), asyncHandler(async (req, res, next) => {
+  const email = emailOf(req.body.email);
+  const user = await User.findOne({ email }).select('email password isApproved');
+  if (!user || !(await user.comparePassword(secret(req.body.password)))) {
+    return res.status(401).render('login', { error: 'Invalid email or password', email });
   }
-  try {
-    const { email, password } = req.body;
-    const user = await User.findOne({ email: email.toLowerCase().trim() });
-    if (!user || !(await user.comparePassword(password))) {
-      return res.render('login', { error: 'Invalid email or password' });
-    }
-    if (!user.isApproved) {
-      return res.render('pending', { email: user.email });
-    }
-    req.session.userId = user._id;
-    res.redirect('/');
-  } catch (err) {
-    res.render('login', { error: 'Something went wrong. Please try again.' });
-  }
-});
+  if (!user.isApproved) return res.render('pending', { email: user.email });
 
-// GET /register
+  // A new session id at sign-in: one planted in the browser beforehand becomes worthless.
+  req.session.regenerate(err => {
+    if (err) return next(err);
+    req.session.userId = user._id;
+    // Saved before the redirect: a browser follows it at once, and would otherwise reach the
+    // form before the session exists and be sent back here.
+    req.session.save(saveErr => (saveErr ? next(saveErr) : res.redirect('/')));
+  });
+}));
+
 router.get('/register', (req, res) => {
   if (req.session.userId) return res.redirect('/');
   res.render('register', { error: null });
 });
 
-// POST /register
-router.post('/register', async (req, res) => {
-  if (!getConnectionStatus()) {
-    return res.render('register', { error: 'MongoDB is not connected. Please configure MONGODB_URI in .env and restart.' });
+const ACCOUNT_FIELDS = [
+  'approvalId', 'swsId', 'projectNumber', 'undertakingName', 'plantName', 'plantCode', 'state', 'capacity'
+];
+
+router.post('/register', limitAttempts('register', 10), asyncHandler(async (req, res) => {
+  const email = emailOf(req.body.email);
+  const password = secret(req.body.password);
+  const account = Object.fromEntries(ACCOUNT_FIELDS.map(key => [key, text(req.body[key]).slice(0, 200)]));
+  const refuse = error => res.status(400).render('register', { error, values: { ...account, email } });
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return refuse('Please enter a valid email address.');
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    return refuse(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
   }
+  if (ACCOUNT_FIELDS.some(key => !account[key])) {
+    return refuse('Please fill in every field. NSWS needs all of the mill details.');
+  }
+  if (await User.exists({ email })) return refuse('Email already registered');
+
   try {
-    const { email, password, approvalId, swsId, projectNumber, undertakingName, plantName, plantCode, state, capacity } = req.body;
-
-    const existing = await User.findOne({ email: email.toLowerCase().trim() });
-    if (existing) {
-      return res.render('register', { error: 'Email already registered' });
-    }
-
-    const user = new User({
-      email, password, approvalId, swsId, projectNumber,
-      undertakingName, plantName, plantCode, state, capacity
-    });
-    await user.save();
-
-    // Don't auto-login — redirect to pending approval page
-    res.render('pending', { email: user.email });
+    await User.create({ ...account, email, password });
   } catch (err) {
-    res.render('register', { error: err.message || 'Registration failed' });
+    if (err.code === 11000) return refuse('Email already registered'); // double click
+    throw err;
   }
+  res.render('pending', { email });
+}));
+
+router.get('/logout', (req, res, next) => {
+  req.session.destroy(err => {
+    if (err) return next(err);
+    res.clearCookie('connect.sid');
+    res.redirect('/login');
+  });
 });
 
-// GET /logout
-router.get('/logout', (req, res) => {
-  req.session.destroy();
-  res.redirect('/login');
-});
+// ---------------------------------------------------------------------------
+// Forgotten password
+// ---------------------------------------------------------------------------
 
-// =========================
-// FORGOT PASSWORD / OTP FLOW
-// =========================
-
-// GET /forgot-password
 router.get('/forgot-password', (req, res) => {
   if (req.session.userId) return res.redirect('/');
   res.render('forgot-password', { error: null });
 });
 
-// POST /forgot-password
-router.post('/forgot-password', async (req, res) => {
-  try {
-    const email = req.body.email.toLowerCase().trim();
-    if (!email) {
-      return res.render('forgot-password', { error: 'Please enter a valid email.' });
-    }
+router.post('/forgot-password', limitAttempts('forgot-password', 10), asyncHandler(async (req, res) => {
+  const email = emailOf(req.body.email);
+  const refuse = (status, error) => res.status(status).render('forgot-password', { error, email });
 
-    const user = await User.findOne({ email });
-    if (!user) {
-      // For security, don't reveal that the user doesn't exist, but we can't send an email
-      // To improve UX internally, we'll let them know since this is a restricted app.
-      return res.render('forgot-password', { error: 'No account found with that email address.' });
-    }
-
-    // Generate 6-digit OTP
-    const otp = crypto.randomInt(100000, 999999).toString();
-
-    if (!process.env.BREVO_API_KEY || !process.env.BREVO_SENDER_EMAIL) {
-      // Dev fallback — no API key configured
-      console.log(`[DEVELOPMENT MODE] OTP for ${email} is ${otp}`);
-      otpCache.set(email, otp);
-    } else {
-      // Send OTP via Brevo HTTP API (uses HTTPS port 443, bypasses SMTP port blocks)
-      try {
-        await sendBrevoEmail(
-          email,
-          'Password Reset Verification Code',
-          `<p>You requested a password reset.</p>
-           <p>Your 6-digit Verification Code is: <strong>${otp}</strong></p>
-           <p>This code will expire in 15 minutes. If you did not request this, please ignore this email.</p>`
-        );
-      } catch (emailErr) {
-        console.error('Brevo email error:', emailErr.response?.data || emailErr.message);
-        return res.render('forgot-password', { error: 'Failed to send verification email. Please try again.' });
-      }
-
-      // Only cache OTP after successful send
-      otpCache.set(email, otp);
-    }
-
-    // Redirect to the reset screen with the email populated so they know where to put the OTP
-    res.redirect(`/reset-password?email=${encodeURIComponent(email)}`);
-  } catch (err) {
-    console.error("Forgot Password Error:", err);
-    res.render('forgot-password', { error: 'Failed to process request. Please try again.' });
+  if (!email) return refuse(400, 'Please enter a valid email.');
+  // Deliberately says so: only a few known mills use this app.
+  if (!(await User.exists({ email }))) return refuse(404, 'No account found with that email address.');
+  if (!mayRequestCode(email)) {
+    return refuse(429, 'Too many codes were requested for this account. Please try again in an hour.');
   }
-});
 
-// GET /reset-password
+  const code = crypto.randomInt(100000, 1000000).toString();
+  if (process.env.BREVO_API_KEY && process.env.BREVO_SENDER_EMAIL) {
+    try {
+      await sendResetEmail(email, code);
+    } catch (err) {
+      console.error('Brevo email error:', err.response?.data || err.message);
+      return refuse(502, 'Failed to send verification email. Please try again.');
+    }
+  } else if (process.env.NODE_ENV === 'production') {
+    console.error('Password reset is unavailable: BREVO_API_KEY or BREVO_SENDER_EMAIL is not set.');
+    return refuse(503, 'Password reset by email is not set up. Please contact the administrator.');
+  } else {
+    console.log(`[DEVELOPMENT MODE] OTP for ${email} is ${code}`);
+  }
+
+  storeCode(email, code);
+  res.redirect(`/reset-password?email=${encodeURIComponent(email)}`);
+}));
+
 router.get('/reset-password', (req, res) => {
   if (req.session.userId) return res.redirect('/');
-  const email = req.query.email || '';
-  res.render('reset-password', { error: null, email });
+  res.render('reset-password', { error: null, email: emailOf(req.query.email) });
 });
 
-// POST /reset-password
-router.post('/reset-password', async (req, res) => {
-  try {
-    const { email, otp, newPassword, confirmNewPassword } = req.body;
-    
-    if (!email) return res.render('reset-password', { error: 'Missing email address.', email });
-    if (!otp) return res.render('reset-password', { error: 'Please enter the 6-digit OTP.', email });
+router.post('/reset-password', limitAttempts('reset-password', 15), asyncHandler(async (req, res) => {
+  const email = emailOf(req.body.email);
+  const code = text(req.body.otp);
+  const newPassword = secret(req.body.newPassword);
+  const refuse = error => res.status(400).render('reset-password', { error, email });
 
-    if (newPassword !== confirmNewPassword) {
-      return res.render('reset-password', { error: 'Passwords do not match.', email });
-    }
-
-    if (newPassword.length < 6) {
-      return res.render('reset-password', { error: 'Password must be at least 6 characters.', email });
-    }
-
-    // Verify OTP from memory cache
-    const storedOtp = otpCache.get(email.toLowerCase().trim());
-    if (!storedOtp) {
-      return res.render('reset-password', { error: 'OTP is expired or invalid. Please request a new one.', email });
-    }
-
-    if (storedOtp !== otp.trim()) {
-      return res.render('reset-password', { error: 'Incorrect OTP.', email });
-    }
-
-    // Valid OTP! Update password
-    const user = await User.findOne({ email: email.toLowerCase().trim() });
-    if (!user) {
-      return res.render('reset-password', { error: 'User no longer exists.', email });
-    }
-
-    user.password = newPassword; // the pre-save hook will hash this
-    await user.save();
-
-    // Clear the OTP from cache to prevent reuse
-    otpCache.del(email.toLowerCase().trim());
-
-    // Redirect to login with success indicator
-    res.render('login', { error: null, success: 'Password has been safely reset! You may now log in.' });
-  } catch (err) {
-    console.error("Reset Password Error:", err);
-    res.render('reset-password', { error: 'Failed to reset password. Please try again.', email: req.body.email });
+  if (!email) return refuse('Missing email address.');
+  if (!code) return refuse('Please enter the 6-digit OTP.');
+  if (newPassword !== secret(req.body.confirmNewPassword)) return refuse('Passwords do not match.');
+  if (newPassword.length < MIN_PASSWORD_LENGTH) {
+    return refuse(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
   }
-});
+
+  const result = useCode(email, code);
+  if (result === 'expired') return refuse('OTP is expired or invalid. Please request a new one.');
+  if (result === 'wrong') return refuse('Incorrect OTP.');
+
+  const user = await User.findOne({ email });
+  if (!user) return refuse('User no longer exists.');
+  user.password = newPassword; // hashed by the pre-save hook
+  await user.save({ validateModifiedOnly: true }); // older accounts may lack a mill detail
+
+  res.render('login', { error: null, success: 'Password has been safely reset! You may now log in.' });
+}));
 
 module.exports = router;
