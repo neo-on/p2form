@@ -53,9 +53,21 @@ const REQUIRED_ACCOUNT_FIELDS = [
   { key: 'capacity', label: 'Capacity (TCD / TPD)' }
 ];
 
-/** Returns a copy of `raw` with every checkbox field coerced to a boolean. */
+/** Inputs that hold text or a choice. Every other input is a quantity. */
+const TEXT_FIELD = /^(sugarSeason|month|import_applicable)$|_(remarks|order_no|mill_name|plant_code|plant_name|date)$/;
+
+/**
+ * Returns a clean copy of `raw`: only plain `name: "text"` pairs survive, and every
+ * checkbox field is coerced to a boolean. The result is stored in MongoDB as-is, so
+ * nested objects and operator-like keys must not get through.
+ */
 function normalizeFormData(raw) {
-  const formData = { ...(raw || {}) };
+  const formData = {};
+  for (const [key, value] of Object.entries(raw || {})) {
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,60}$/.test(key)) continue;
+    if (typeof value === 'string') formData[key] = value.slice(0, 500);
+    else if (typeof value === 'boolean' || Number.isFinite(value)) formData[key] = value;
+  }
   for (const field of CHECKBOX_FIELDS) {
     const v = formData[field];
     formData[field] = v === 'on' || v === 'true' || v === true;
@@ -92,10 +104,26 @@ function validateFormData(formData) {
     errors.push('You must certify the DFPD declaration undertaking before submitting.');
   }
 
-  // A selected section with no date would otherwise be filed with today's date.
+  // A section with entries but no date would otherwise be filed with today's date. The
+  // entries count even when the section is switched off, because they are filed all the same.
   for (const s of DATED_SECTIONS) {
-    if (f[s.toggle] && !String(f[s.date] || '').trim()) {
-      errors.push(`Enter the date for "${s.label}" — it is switched on but has no date.`);
+    const prefix = s.date.replace(/date$/, '');
+    const inUse = f[s.toggle] || Object.keys(f).some(name =>
+      name.startsWith(prefix) && name !== s.toggle && String(f[name]).trim());
+    if (inUse && !String(f[s.date] || '').trim()) {
+      errors.push(`Enter the date for "${s.label}" — it has entries but no date.`);
+    }
+  }
+
+  // The payload builder turns text it cannot read into 0.00 or today's date. That is right
+  // for a blank field, but would silently file a wrong figure for a mistyped one.
+  for (const [name, value] of Object.entries(f)) {
+    const typed = String(value).trim();
+    if (!typed || CHECKBOX_FIELDS.includes(name)) continue;
+    if (/_date$/.test(name)) {
+      if (!/^(\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})$/.test(typed)) errors.push(`"${typed}" is not a valid date (${name}).`);
+    } else if (!TEXT_FIELD.test(name) && !/^(\d+\.?\d*|\.\d+)$/.test(typed.replace(/,/g, ''))) {
+      errors.push(`"${typed}" is not a valid quantity (${name}).`);
     }
   }
 

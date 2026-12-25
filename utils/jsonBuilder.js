@@ -3,30 +3,29 @@
  * - User constants from MongoDB (approvalId, swsId, mill details)
  * - Form data submitted by the user
  *
- * The shape produced here mirrors, byte for byte, the payload accepted by
- * https://api.nsws.gov.in/nsws_license/saveP2Data :
+ * The contract is tests/fixtures/nsws-declaration-sample.json - the saveP2Data request
+ * NSWS shared when the DFPD declaration was introduced (November 2026):
  *
  *   [ { approvalId, swsId, projectNumber, forms: [ { name, sections: [
- *         { sectionName, fieldResponses: [ { fieldName, inputValue } |
- *                                          { fieldName, serialNumber?, subFields: [...] } ] } ] } ] } ]
+ *         { sectionName, fieldResponses: [ [ {field} ], [ {field} ], ... ] } ] } ] } ]
  *
- * IMPORTANT: `fieldResponses` is a FLAT array of objects.
+ * Three details of that sample are easy to "tidy up" by mistake:
+ *   - every fieldResponses entry is wrapped in its own array, and all serial rows of one
+ *     repeatable field (6.3 / 6.4 / 6.5) share a single inner array;
+ *   - the Declaration section is the exception: its entry is NOT wrapped;
+ *   - the two "6.7 (a) Import under OGL" labels contain an en dash, not a hyphen.
  *
- *   The official "P2 Form API Document v1.3" and the shipped `P2_Request_json_...json`
- *   sample both wrap every entry in its own array - `"fieldResponses": [ [ {...} ], [ {...} ] ]`.
- *   We deliberately do NOT copy that. The flat form is the one used by the request that
- *   is actually accepted by the production endpoint, and nested arrays were rejected.
- *   Both documents target the UAT host; treat the flat form as authoritative.
+ * NSWS_PAYLOAD_SHAPE=flat restores the previous format (unwrapped entries, ASCII hyphens,
+ * upper-case month), which is what the production endpoint accepted for the February 2026
+ * return (tests/fixtures/nsws-reference-payload.json). It exists so that an endpoint still
+ * on the old contract can be served by a config change instead of a code change.
  *
  * IMPORTANT: the P2 return is a COMPLETE monthly declaration. NSWS expects every
  * section, every subsection and every subField on every filing, zero-filled where
- * the mill has nothing to report - exactly as the accepted reference payload does
- * (all `Select` lists full, unused quantities `"0.00"`, unused text `"0"`, unused
- * dates carrying a filler date). Consequently the `*_enabled` checkboxes in the UI
- * only control which rows are *editable on screen*; they never remove anything from
- * the payload. Sending a subset produced "Kindly provide mandatory subField..."
- * rejections; sending extra/unknown fields produced hard HTTP 500s. The safe
- * envelope is: exactly the reference field set, no more, no less, always.
+ * the mill has nothing to report. The `*_enabled` checkboxes in the UI only control
+ * which rows are *editable on screen*; they never remove anything from the payload.
+ * Sending a subset produced "Kindly provide mandatory subField..." rejections; sending
+ * extra/unknown fields produced HTTP 500s. Send exactly the sample's field set, always.
  */
 
 // ---------------------------------------------------------------------------
@@ -142,9 +141,10 @@ function date(value) {
   return formatDate(new Date());
 }
 
-/** NSWS stores the month in upper case, e.g. "FEBRUARY". */
+/** Month in title case, e.g. "November", as in the NSWS sample. */
 function monthValue(value) {
-  return raw(value).trim().toUpperCase();
+  const trimmed = raw(value).trim();
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1).toLowerCase();
 }
 
 /** "2024-25" -> 2024. Returns null when the label is unusable. */
@@ -161,9 +161,10 @@ function seasonLabel(year) {
 // Payload builders
 // ---------------------------------------------------------------------------
 
-function buildP2Json(user, formData) {
+function buildP2Json(user, formData, shape = process.env.NSWS_PAYLOAD_SHAPE) {
   const u = user || {};
   const f = formData || {};
+  const applyShape = shape === 'flat' ? toLegacyFlat : wrapFieldResponses;
 
   return [{
     approvalId: u.approvalId,
@@ -182,10 +183,45 @@ function buildP2Json(user, formData) {
         buildStockOfSugar(f),
         buildPackingDetails(f),
         buildCaneDuesData(f),
-        buildDeclaration()
-      ]
+        buildDeclaration(f)
+      ].map(applyShape)
     }]
   }];
+}
+
+/**
+ * Wraps each fieldResponse in its own array; serial rows of one field share an array.
+ * The Declaration entry stays unwrapped, exactly as in the NSWS sample.
+ */
+function wrapFieldResponses(section) {
+  if (section.sectionName === DECLARATION_SECTION) return section;
+
+  const groups = [];
+  for (const entry of section.fieldResponses) {
+    const last = groups[groups.length - 1];
+    if (entry.serialNumber && last && last[0].fieldName === entry.fieldName) last.push(entry);
+    else groups.push([entry]);
+  }
+  return { ...section, fieldResponses: groups };
+}
+
+/** Pre-declaration contract: flat entries, ASCII hyphens, upper-case month. */
+function toLegacyFlat(section) {
+  return {
+    ...section,
+    fieldResponses: section.fieldResponses.map(entry => {
+      if (entry.fieldName === 'Month') return { ...entry, inputValue: entry.inputValue.toUpperCase() };
+      return { ...entry, fieldName: entry.fieldName.replace(/\u2013/g, '-') };
+    })
+  };
+}
+
+/**
+ * The entries of a section as a plain list, whichever shape the payload uses.
+ * Stored submissions predate the wrapped format, so readers must accept both.
+ */
+function listFieldResponses(section) {
+  return ((section && section.fieldResponses) || []).flat();
 }
 
 function buildFormAppliedFor(f) {
@@ -478,7 +514,7 @@ function buildImport(f) {
   // nothing to declare, so they go out as "0.00" rather than being omitted - we have
   // no confirmation that NSWS tolerates a partial Import section, and sending zeros
   // is unambiguous either way.
-  // Note the plain ASCII hyphens - NSWS matches field names literally.
+  // Note the en dash after "OGL" - NSWS matches field names literally.
   const quantities = applicable === 'Yes'
     ? [f.import_ogl_white, f.import_ogl_raw, f.import_aas]
     : ['0', '0', '0'];
@@ -487,8 +523,8 @@ function buildImport(f) {
     sectionName: 'Import',
     fieldResponses: [
       { fieldName: 'Is there any import applicable?', inputValue: applicable },
-      { fieldName: '6.7 (a) Import under OGL - (i) White/refined Sugar - Qty Received - During the Month (MT)', inputValue: num(quantities[0]) },
-      { fieldName: '6.7 (a) Import under OGL - (ii) Raw Sugar - Qty Received - During the Month (MT)', inputValue: num(quantities[1]) },
+      { fieldName: '6.7 (a) Import under OGL – (i) White/refined Sugar - Qty Received - During the Month (MT)', inputValue: num(quantities[0]) },
+      { fieldName: '6.7 (a) Import under OGL – (ii) Raw Sugar - Qty Received - During the Month (MT)', inputValue: num(quantities[1]) },
       { fieldName: '6.7 (b) Import under AAS - Qty Received - During the Month (MT)', inputValue: num(quantities[2]) }
     ]
   };
@@ -603,17 +639,19 @@ function buildCaneDuesData(f) {
  * (https://foodstock.dfpd.gov.in/) of the Department of Food and Public
  * Distribution (DFPD), Government of India.
  */
+const DECLARATION_SECTION = 'Declaration';
 const DECLARATION_TEXT =
   'I certify that with effect from 15.09.2026, no sugar has been sold by the ' +
   'sugar mill to any dealer who is not registered on the Sugar Management Portal ' +
   '(https://foodstock.dfpd.gov.in/) of the Department of Food and Public ' +
   'Distribution (DFPD), Government of India.';
 
-function buildDeclaration() {
+/** "Yes" only when the filer ticked the certification - never assume it on their behalf. */
+function buildDeclaration(f) {
   return {
-    sectionName: 'Declaration',
+    sectionName: DECLARATION_SECTION,
     fieldResponses: [
-      { fieldName: DECLARATION_TEXT, inputValue: 'Yes' }
+      { fieldName: DECLARATION_TEXT, inputValue: f.declaration_certified ? 'Yes' : 'No' }
     ]
   };
 }
@@ -633,7 +671,7 @@ function findEmptyPayloadValues(p2Json) {
     }
     for (const form of entry.forms || []) {
       for (const section of form.sections || []) {
-        for (const fr of section.fieldResponses || []) {
+        for (const fr of listFieldResponses(section)) {
           for (const sf of fr.subFields || [fr]) {
             if (!String(sf.inputValue == null ? '' : sf.inputValue).trim()) {
               problems.push(`${section.sectionName} > ${fr.fieldName}${fr.subFields ? ` > ${sf.fieldName}` : ''}`);
@@ -649,6 +687,7 @@ function findEmptyPayloadValues(p2Json) {
 module.exports = {
   buildP2Json,
   findEmptyPayloadValues,
+  listFieldResponses,
   DECLARATION_TEXT,
   // Exported for tests and for reuse by the routes layer.
   helpers: { num, int, text, date, monthValue, seasonLabel, seasonStartYear }
