@@ -1,0 +1,15 @@
+<dialog class="dlg" id="draftDialog" aria-labelledby="draftDialogTitle">
+  <form method="dialog" id="draftForm" novalidate>
+    <h2 id="draftDialogTitle">Save as draft</h2>
+    <p>Drafts are kept in your account until you send or delete them.</p>
+    <div class="fld">
+      <label for="draftName">Name of the draft</label>
+      <input type="text" id="draftName" class="form-control" maxlength="100" autocomplete="off" aria-describedby="draftNameError">
+      <p class="fld-msg err" id="draftNameError" role="alert"></p>
+    </div>
+    <div class="dlg-actions">
+      <button type="button" class="btn btn-quiet" data-dialog-close>Cancel</button>
+      <button type="submit" class="btn btn-main" id="draftSubmit">Save draft</button>
+    </div>
+  </form>
+</dialog>
